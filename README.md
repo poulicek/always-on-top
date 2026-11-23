@@ -40,14 +40,14 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   current tab opens as an Edge app window (no tabs, no address bar, its own taskbar button with the site's icon) in
   the same place and size. A window that had only this tab is closed; with more tabs it stays open. The page loads
   again in the app window.
-- **Tab icon on Edge taskbar buttons** (EXPERIMENT, branch `experiment/favicon-overlay`): the taskbar button of every
+- **Tab icon on Edge taskbar buttons** (on by default): the taskbar button of every
   Edge browser window shows the current tab's site icon as a small badge (on a small rounded tile), updated when you switch
   tabs or navigate. No badge for a blank tab or for Edge app windows (they show the site's icon themselves).
   The page is not touched or reloaded. Can be switched off in the tray menu.
 - **Tray icon**: a pin from the Windows icon font, white on a dark taskbar and black on a light one – an outline when
   nothing is pinned, filled while at least one window is pinned.
 - **Tray menu** (left or right click, native Windows menu, follows light/dark mode): the pinned windows (click one to
-  unpin it), *Unpin all*, *Show border around pinned windows*, *Show hovered windows above pinned ones*, *Stick windows to screen edges*, *Pin windows docked in a right-hand corner*, *Shrink corner-pinned windows to a compact size*, *Separate taskbar button for every window*, *Show corner-pinned Edge tabs as compact app windows*, *Start with Windows* (on by default), *Install updates automatically* (on by default), *Check for updates*, *Exit*.
+  unpin it), *Unpin all*, *Show border around pinned windows*, *Show hovered windows above pinned ones*, *Stick windows to screen edges*, *Pin windows docked in a right-hand corner*, *Shrink corner-pinned windows to a compact size*, *Separate taskbar button for every window*, *Show corner-pinned Edge tabs as compact app windows*, *Show the current tab's icon on Edge taskbar buttons*, *Start with Windows* (on by default), *Install updates automatically* (on by default), *Check for updates*, *Exit*.
 - **Exit** un-pins the windows the app pinned and removes the menu item from all windows.
 
 ## Resource use

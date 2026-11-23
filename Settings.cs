@@ -42,7 +42,7 @@ internal sealed class Settings
     public bool SeparateTaskbarButtons { get; set; }          // every window of an app gets its own taskbar button (off by default)
     public bool AutoUpdate { get; set; } = true;              // install promoted GitHub releases automatically
     public bool CompactCornerPins { get; set; } = true;       // a window pinned by docking it in a corner shrinks to a compact size
-    public bool FaviconOverlay { get; set; } = true;          // EXPERIMENT: Edge taskbar buttons show the current tab's favicon as overlay
+    public bool FaviconOverlay { get; set; } = true;          // Edge taskbar buttons show the current tab's favicon as overlay
     public bool EdgeAppWindows { get; set; } = true;          // an Edge window docked in a corner is shown as a compact Edge app window
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };

@@ -7,7 +7,7 @@ using static AlwaysOnTop.Native;
 
 namespace AlwaysOnTop;
 
-// EXPERIMENT (branch experiment/favicon-overlay, Settings.FaviconOverlay): every Edge browser window shows the favicon
+// Settings.FaviconOverlay (default on): every Edge browser window shows the favicon
 // of its current tab as the small overlay on its taskbar button (ITaskbarList3.SetOverlayIcon - accepted for windows of
 // other processes), updated when the tab changes. Nothing is injected and the page is not touched or reloaded.
 //   * Trigger: the window title changes (Edge shows the active tab's title) - HSHELL_REDRAW from the shell hook (the

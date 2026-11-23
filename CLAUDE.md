@@ -180,7 +180,7 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   window gets WM_CLOSE (Edge still asks about unsaved input). Edge's Win32 system menu has only the standard items, so
   the mnemonic "A" is free. Tested on an isolated guest Edge: 1 tab → app window on the same rect, browser closed;
   2 tabs → browser kept.
-- **EXPERIMENT: favicon overlay** (`FaviconOverlay`, `Settings.FaviconOverlay`, branch `experiment/favicon-overlay`,
+- **Favicon overlay** (`FaviconOverlay`, `Settings.FaviconOverlay`, default on, merged into main
   2026-11-23): `ITaskbarList3.SetOverlayIcon` works on windows of other processes (hr 0, verified on the taskbar).
   Trigger: HSHELL_REDRAW from the shell hook (taskbar title change, top-level windows only; `HostForm.AddShellHook`
   is reference-counted, shared with TaskbarSplitter; exact codes – HSHELL_FLASH 0x8006 ignored). A WinEvent
@@ -196,7 +196,8 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   cramped). Edge's profile badge (work briefcase) is part of the button icon, not an overlay – no conflict. No
   overlay for a blank tab (address bar empty, about:blank, edge://newtab – same UIA walk) and never for windows
   without TabItems (app windows, installed sites – overlay removed, window ignored). Measured with real use (A/B,
-  feature off/on): ~80 ms CPU per minute, ~5 MB private. Off/Exit clears the overlays.
+  feature off/on): ~80 ms CPU per minute, ~5 MB private. Off/Exit clears the overlays. The faint edge still visible
+  around the badge is drawn by the taskbar itself around overlays (it stayed after our own outline was removed).
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a

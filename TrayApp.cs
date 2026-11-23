@@ -118,7 +118,7 @@ internal sealed class TrayApp : ApplicationContext
         var cornerOn = _settings.AutoPinCorner && _settings.StickToEdges;
         menu.Add("Shrink corner-pinned windows to a compact size", ToggleShrink, isChecked: _settings.CompactCornerPins, enabled: cornerOn);
         menu.Add("Show corner-pinned Edge tabs as compact app windows", ToggleEdgeApp, isChecked: _settings.EdgeAppWindows, enabled: cornerOn);
-        menu.Add("Show the current tab's icon on Edge taskbar buttons (experimental)", ToggleFavicon, isChecked: _settings.FaviconOverlay);
+        menu.Add("Show the current tab's icon on Edge taskbar buttons", ToggleFavicon, isChecked: _settings.FaviconOverlay);
         menu.Add("Start with Windows", ToggleAutostart, isChecked: _settings.AutoStart);
         menu.AddSeparator();
         menu.Add("Install updates automatically", ToggleAutoUpdate, isChecked: _settings.AutoUpdate);
