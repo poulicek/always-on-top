@@ -15,7 +15,7 @@
     <Product>Always on Top</Product>
     <AssemblyTitle>Always on Top</AssemblyTitle>
     <Description>Adds "Always on Top" to the title-bar menu of every window</Description>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <SelfContained>false</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

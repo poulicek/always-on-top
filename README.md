@@ -16,6 +16,11 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   and the border disappears before you release, showing it will be unpinned. Moving it away by keyboard or
   maximizing unpins it as well.
   Windows you pinned yourself are never unpinned this way. Can be switched off in the tray menu.
+- **Compact corner windows** (on by default): a window pinned by docking it into a corner shrinks to a compact size
+  (412 × 512 at 100 % scaling, scaled with the display; never larger than it was) in that corner. When it is unpinned
+  it gets its original size back – anchored to the corner when unpinned there, under the cursor when dragged out.
+  Fixed-size windows (dialogs) keep their size, and pinning from the title-bar menu never resizes. Can be switched
+  off in the tray menu.
 - **Peek over pinned windows**: keep the cursor on the title bar of a window that a pinned window covers for ~0.3 s,
   and that window comes up above the pinned one (extra buttons, search boxes and tabs in the title bar count too); it stays up while the cursor is on that title bar and for about half a
   second after it leaves (so a brief slip off the title bar does not drop it), then the pinned window is back on top.
@@ -34,7 +39,7 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
 - **Tray icon**: a pin from the Windows icon font, white on a dark taskbar and black on a light one – an outline when
   nothing is pinned, filled while at least one window is pinned.
 - **Tray menu** (left or right click, native Windows menu, follows light/dark mode): the pinned windows (click one to
-  unpin it), *Unpin all*, *Show border around pinned windows*, *Show hovered windows above pinned ones*, *Stick windows to screen edges*, *Pin windows docked in a right-hand corner*, *Separate taskbar button for every window*, *Show corner-pinned Edge tabs as compact app windows*, *Start with Windows* (on by default), *Install updates automatically* (on by default), *Check for updates*, *Exit*.
+  unpin it), *Unpin all*, *Show border around pinned windows*, *Show hovered windows above pinned ones*, *Stick windows to screen edges*, *Pin windows docked in a right-hand corner*, *Shrink corner-pinned windows to a compact size*, *Separate taskbar button for every window*, *Show corner-pinned Edge tabs as compact app windows*, *Start with Windows* (on by default), *Install updates automatically* (on by default), *Check for updates*, *Exit*.
 - **Exit** un-pins the windows the app pinned and removes the menu item from all windows.
 
 ## Resource use

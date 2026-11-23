@@ -21,6 +21,8 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   corner dock test). `Memory.cs` – GC + working-set trim after start-up and after the tray menu.
 - `HoverReveal.cs` – hover a covered window's title bar → it shows above the pinned window until the cursor leaves.
 - `TaskbarSplitter.cs` – optional: per-window AppUserModelID so each window gets its own taskbar button.
+- `CornerShrinker.cs` – a corner-pinned window shrinks to a compact size and gets its size back when released;
+  `Compact` (size + corner placement shared with EdgeAppMode).
 - `EdgeAppMode.cs` – an Edge window docked in a corner is replaced by a compact Edge app window.
 - `Updater.cs` – self-update from GitHub Releases.
 - `Pinner.cs` – pinned set, pin/unpin, 2 s sweep, borders on/off. `PinBorder.cs` – the border overlay window.
@@ -157,6 +159,19 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   `Pinner.Released` of the app window (unpin, drag-out, closed, sweep, Exit) closes it and restores the original with
   SW_RESTORE (exactly its previous state). Windows without an address bar are left alone. `UseWPF` +
   `<Using Include="System.IO" />` for UIA.
+- **Compact corner windows** (`CornerShrinker`, `Settings.CompactCornerPins`, default on): on `Pinner.Pinned` with
+  auto = true the window is resized to `Compact` size (412 × 512 DIP × monitor scale, never larger than it was) and
+  aligned into its padded corner; the original window-rect size is kept per window. On `Pinner.Released`: still
+  docked (menu unpin, Exit) → original size anchored to that corner; dragged out (cursor within the top 48 DIP of the
+  window) → the title-bar point under the cursor stays under it; otherwise top-left kept; then pulled into the work
+  area. Released while maximized/minimized → applied when it is restored (500 ms poll, only while such a window is
+  pending); `SetWindowPlacement` was tried and is not reliable (WinForms re-applies its cached restore bounds,
+  DPI-unaware apps take the rect in scaled coordinates). Skips: no WS_THICKFRAME (fixed-size dialogs would be cut
+  off), maximized/minimized at pin time, Edge windows while `EdgeAppMode` is on (`EdgeAppMode.Handles`); a window
+  EdgeAppMode declines (no address bar, app window failed – `EdgeAppMode.Declined`) is shrunk instead. Menu pins never
+  resize. Tested with dev commands on a throwaway WinForms window: dock + `--pin-corner` → 618 × 768 snug in the
+  corner, `--unpin` → original size anchored to the corner; moved away + unpin; maximized + unpin + restore; `--pin`
+  (no resize); `--exit` (restored). The real drag-out path (cursor anchor) is not covered by a test.
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a

@@ -30,7 +30,6 @@ namespace AlwaysOnTop;
 internal sealed class EdgeAppMode : IDisposable
 {
     private const int SW_MINIMIZE = 6, SW_RESTORE = 9;
-    private const int WidthAt96 = 412, HeightAt96 = 512;              // window rect at 100 % scaling
     private const uint WM_CLOSE = 0x0010;
 
     private readonly Pinner _pinner;
@@ -40,6 +39,13 @@ internal sealed class EdgeAppMode : IDisposable
     private bool _converting;
 
     public bool Enabled { get; set; }
+
+    // A corner-pinned Edge window this class left as it is (no address bar, app window failed): CornerShrinker
+    // shrinks it instead.
+    public event Action<IntPtr>? Declined;
+
+    // Edge windows are this class's job while it is on (CornerShrinker skips them).
+    public bool Handles(IntPtr hwnd) => Enabled && IsEdgeWindow(hwnd);
 
     public EdgeAppMode(Pinner pinner, Control ui, bool enabled)
     {
@@ -60,7 +66,7 @@ internal sealed class EdgeAppMode : IDisposable
             {
                 _busy.Remove(hwnd);
                 var url = t.Status == TaskStatus.RanToCompletion ? t.Result : null;
-                if (url == null) { Log.Write($"edge app: no address bar in '{WindowTitle(hwnd)}' - left as it is"); return; }
+                if (url == null) { Log.Write($"edge app: no address bar in '{WindowTitle(hwnd)}' - left as it is"); Declined?.Invoke(hwnd); return; }
                 Convert(hwnd, auto, url);
             }));
     }
@@ -68,7 +74,7 @@ internal sealed class EdgeAppMode : IDisposable
     private void Convert(IntPtr original, bool auto, string url)
     {
         if (!Enabled || !IsWindow(original) || !_pinner.IsPinned(original) || !GetWindowRect(original, out var rect)) return;
-        var corner = DockedCorner(original);                       // read before the browser window is minimized
+        var corner = Compact.DockedCorner(original);                       // read before the browser window is minimized
         var exe = ImagePath(original);
         if (exe == null) return;
         var carried = CarriedArguments(original);
@@ -87,13 +93,13 @@ internal sealed class EdgeAppMode : IDisposable
             var app = EdgeWindows().FirstOrDefault(h => !before.Contains(h) && WindowTitle(h).Length > 0);
             if (app == IntPtr.Zero && Environment.TickCount64 - started < 6000) return;
             timer.Dispose();
-            if (app == IntPtr.Zero) { Log.Write("edge app: app window did not appear - original kept pinned"); return; }
+            if (app == IntPtr.Zero) { Log.Write("edge app: app window did not appear - original kept pinned"); Declined?.Invoke(original); return; }
             if (!IsWindow(original) || !_pinner.IsPinned(original))
             {
                 PostMessage(app, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);       // original was unpinned meanwhile
                 return;
             }
-            PlaceCompact(app, rect, corner);
+            Compact.Place(app, rect, corner);
             SwapIn(app, original, auto, retry: true);
         };
         timer.Start();
@@ -128,6 +134,7 @@ internal sealed class EdgeAppMode : IDisposable
         }
         PostMessage(app, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
         Log.Write("edge app: app window could not be pinned - closed, browser window stays pinned");
+        Declined?.Invoke(original);
     }
 
     private void OnReleased(IntPtr hwnd)
@@ -148,45 +155,6 @@ internal sealed class EdgeAppMode : IDisposable
             if (IsWindow(original)) ShowWindow(original, SW_RESTORE);
         }
         _pairs.Clear();
-    }
-
-    // ---- compact placement ----
-
-    private enum Corner { None, TopRight, BottomRight }
-
-    private static Corner DockedCorner(IntPtr hwnd)
-    {
-        if (!Edges.IsDockedRightCorner(hwnd) || !Edges.Frame(hwnd, out var f)) return Corner.None;
-        var wa = Edges.WorkArea(f);
-        var pad = Edges.Padding(Edges.Scale(hwnd));
-        return Math.Abs(f.Top - (wa.Top + pad)) <= Math.Abs(f.Bottom - (wa.Bottom - pad)) ? Corner.TopRight : Corner.BottomRight;
-    }
-
-    // Fixed size in device-independent pixels times the scale of the monitor the browser window is on; shrunk only to
-    // fit the work area. Edge may enforce a minimum size; the corner alignment below uses the size it actually took.
-    private static void PlaceCompact(IntPtr app, RECT browser, Corner corner)
-    {
-        var wa = Edges.WorkArea(browser);
-        var scale = Edges.Scale(app);
-        var width = Math.Min((int)Math.Round(WidthAt96 * scale), wa.Width);
-        var height = Math.Min((int)Math.Round(HeightAt96 * scale), wa.Height);
-        SetWindowPos(app, IntPtr.Zero, browser.Right - width, browser.Top, width, height, SWP_NOZORDER);
-
-        // Align the visible frame: into the padded corner it was docked in, else keep it inside the work area.
-        if (!Edges.Frame(app, out var f) || !GetWindowRect(app, out var w)) return;
-        var pad = Edges.Padding(Edges.Scale(app));
-        int dx, dy;
-        if (corner != Corner.None)
-        {
-            dx = wa.Right - pad - f.Right;
-            dy = corner == Corner.TopRight ? wa.Top + pad - f.Top : wa.Bottom - pad - f.Bottom;
-        }
-        else
-        {
-            dx = f.Right > wa.Right ? wa.Right - f.Right : f.Left < wa.Left ? wa.Left - f.Left : 0;
-            dy = f.Bottom > wa.Bottom ? wa.Bottom - f.Bottom : f.Top < wa.Top ? wa.Top - f.Top : 0;
-        }
-        if (dx != 0 || dy != 0) SetWindowPos(app, IntPtr.Zero, w.Left + dx, w.Top + dy, 0, 0, SWP_NOZORDER | SWP_NOSIZE);
     }
 
     // ---- Edge windows ----
@@ -311,7 +279,6 @@ internal sealed class EdgeAppMode : IDisposable
     }
 
     [DllImport("ntdll.dll")] private static extern int NtQueryInformationProcess(IntPtr process, int infoClass, IntPtr info, int length, out int returnLength);
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);

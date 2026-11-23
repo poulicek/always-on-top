@@ -15,6 +15,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly TaskbarSplitter _splitter;
     private readonly Updater _updater;
     private readonly EdgeAppMode _edgeApp;
+    private readonly CornerShrinker _shrinker;
     private Icon? _trayIcon;
     private string? _trayKey;
     private bool _exiting;
@@ -39,6 +40,7 @@ internal sealed class TrayApp : ApplicationContext
         _updater.Notify += (msg, icon) => _tray.ShowBalloonTip(5000, Program.AppName, msg, icon);
         _updater.RestartRequested += Restart;
         _edgeApp = new EdgeAppMode(_pinner, _host, _settings.EdgeAppWindows);
+        _shrinker = new CornerShrinker(_pinner, _edgeApp, _settings.CompactCornerPins);
         _snapper.DragEnded += OnDragEnded;
         _snapper.CornerChanged += (hwnd, inCorner) => { if (_settings.AutoPinCorner) _pinner.CornerPreview(hwnd, inCorner); };
 
@@ -109,7 +111,9 @@ internal sealed class TrayApp : ApplicationContext
         menu.Add("Stick windows to screen edges", ToggleStick, isChecked: _settings.StickToEdges);
         menu.Add("Pin windows docked in a right-hand corner", ToggleAutoPin, isChecked: _settings.AutoPinCorner, enabled: _settings.StickToEdges);
         menu.Add("Separate taskbar button for every window", ToggleSplit, isChecked: _settings.SeparateTaskbarButtons);
-        menu.Add("Show corner-pinned Edge tabs as compact app windows", ToggleEdgeApp, isChecked: _settings.EdgeAppWindows);
+        var cornerOn = _settings.AutoPinCorner && _settings.StickToEdges;
+        menu.Add("Shrink corner-pinned windows to a compact size", ToggleShrink, isChecked: _settings.CompactCornerPins, enabled: cornerOn);
+        menu.Add("Show corner-pinned Edge tabs as compact app windows", ToggleEdgeApp, isChecked: _settings.EdgeAppWindows, enabled: cornerOn);
         menu.Add("Start with Windows", ToggleAutostart, isChecked: _settings.AutoStart);
         menu.AddSeparator();
         menu.Add("Install updates automatically", ToggleAutoUpdate, isChecked: _settings.AutoUpdate);
@@ -157,6 +161,13 @@ internal sealed class TrayApp : ApplicationContext
         _settings.HoverReveal = !_settings.HoverReveal;
         _settings.Save();
         _hover.Enabled = _settings.HoverReveal;
+    }
+
+    private void ToggleShrink()
+    {
+        _settings.CompactCornerPins = !_settings.CompactCornerPins;
+        _settings.Save();
+        _shrinker.Enabled = _settings.CompactCornerPins;
     }
 
     private void ToggleEdgeApp()
@@ -263,6 +274,7 @@ internal sealed class TrayApp : ApplicationContext
         _hover.Dispose();
         _splitter.Dispose();
         _updater.Dispose();
+        _shrinker.Dispose();                 // corner-pinned windows back to their original size
         _edgeApp.Dispose();                  // app windows closed, original Edge windows restored before unpinning
         _pinner.Dispose();
         _tray.Visible = false;

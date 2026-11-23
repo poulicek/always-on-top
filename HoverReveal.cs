@@ -179,7 +179,6 @@ internal sealed class HoverReveal : IDisposable
         return height >= 16 * scale && height <= 96 * scale && pt.Y < f.Top + height;
     }
 
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] private static extern bool ClientToScreen(IntPtr hwnd, ref POINT pt);
 
     private static bool IsCaptionHit(int? hit) => hit is HTCAPTION or HTSYSMENU or HTMINBUTTON or HTMAXBUTTON or HTCLOSE or HTHELP;
