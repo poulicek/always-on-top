@@ -180,6 +180,17 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   window gets WM_CLOSE (Edge still asks about unsaved input). Edge's Win32 system menu has only the standard items, so
   the mnemonic "A" is free. Tested on an isolated guest Edge: 1 tab → app window on the same rect, browser closed;
   2 tabs → browser kept.
+- **EXPERIMENT: favicon overlay** (`FaviconOverlay`, `Settings.FaviconOverlay`, branch `experiment/favicon-overlay`,
+  2026-11-23): `ITaskbarList3.SetOverlayIcon` works on windows of other processes (hr 0, verified on the taskbar).
+  Trigger: EVENT_OBJECT_NAMECHANGE hooks limited to the Edge processes that own browser windows (idObject 0 only),
+  captures 0.7 / 2.5 / 6 s after the last title change (favicon after title, loading spinner). Edge does not expose
+  the favicon in UIA (TabItem children: mute, collaborator photos, close button), so: selected TabItem + its
+  `*CloseButton` child via UIA, PrintWindow(PW_RENDERFULLCONTENT) of the window (works when covered, not minimized),
+  favicon box = the close button mirrored (same size/height, same distance from the tab's left edge as the close
+  button from its right edge); fallback ink scan. Tab background → transparency (exact most common colour, alpha
+  from distance with a dead zone – a rounded background colour left a grey square). Edge's profile badge (work
+  briefcase) is part of the button icon, not an overlay – no conflict. Measured with real use: ~0.3 s CPU / min,
+  16 MB private. Off/Exit clears the overlays.
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a

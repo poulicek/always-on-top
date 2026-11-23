@@ -16,6 +16,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly Updater _updater;
     private readonly EdgeAppMode _edgeApp;
     private readonly CornerShrinker _shrinker;
+    private readonly FaviconOverlay _favicon;
     private Icon? _trayIcon;
     private string? _trayKey;
     private bool _exiting;
@@ -42,6 +43,8 @@ internal sealed class TrayApp : ApplicationContext
         _edgeApp = new EdgeAppMode(_pinner, _host, _settings.EdgeAppWindows);
         _shrinker = new CornerShrinker(_pinner, _edgeApp, _settings.CompactCornerPins);
         _menuHook.OpenAsAppRequested += _edgeApp.OpenAsApp;
+        _favicon = new FaviconOverlay(_host, _settings.FaviconOverlay);
+        _menuHook.Foreground += _favicon.OnForeground;
         _snapper.DragEnded += OnDragEnded;
         _snapper.CornerChanged += (hwnd, inCorner) => { if (_settings.AutoPinCorner) _pinner.CornerPreview(hwnd, inCorner); };
 
@@ -115,6 +118,7 @@ internal sealed class TrayApp : ApplicationContext
         var cornerOn = _settings.AutoPinCorner && _settings.StickToEdges;
         menu.Add("Shrink corner-pinned windows to a compact size", ToggleShrink, isChecked: _settings.CompactCornerPins, enabled: cornerOn);
         menu.Add("Show corner-pinned Edge tabs as compact app windows", ToggleEdgeApp, isChecked: _settings.EdgeAppWindows, enabled: cornerOn);
+        menu.Add("Show the current tab's icon on Edge taskbar buttons (experimental)", ToggleFavicon, isChecked: _settings.FaviconOverlay);
         menu.Add("Start with Windows", ToggleAutostart, isChecked: _settings.AutoStart);
         menu.AddSeparator();
         menu.Add("Install updates automatically", ToggleAutoUpdate, isChecked: _settings.AutoUpdate);
@@ -162,6 +166,13 @@ internal sealed class TrayApp : ApplicationContext
         _settings.HoverReveal = !_settings.HoverReveal;
         _settings.Save();
         _hover.Enabled = _settings.HoverReveal;
+    }
+
+    private void ToggleFavicon()
+    {
+        _settings.FaviconOverlay = !_settings.FaviconOverlay;
+        _settings.Save();
+        _favicon.Enabled = _settings.FaviconOverlay;
     }
 
     private void ToggleShrink()
@@ -276,6 +287,7 @@ internal sealed class TrayApp : ApplicationContext
         _hover.Dispose();
         _splitter.Dispose();
         _updater.Dispose();
+        _favicon.Dispose();                  // overlays removed
         _shrinker.Dispose();                 // corner-pinned windows back to their original size
         _edgeApp.Dispose();                  // app windows closed, original Edge windows restored before unpinning
         _pinner.Dispose();

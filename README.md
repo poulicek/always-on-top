@@ -40,6 +40,9 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   current tab opens as an Edge app window (no tabs, no address bar, its own taskbar button with the site's icon) in
   the same place and size. A window that had only this tab is closed; with more tabs it stays open. The page loads
   again in the app window.
+- **Tab icon on Edge taskbar buttons** (EXPERIMENT, branch `experiment/favicon-overlay`): the taskbar button of every
+  Edge browser window shows the current tab's site icon as a small badge, updated when you switch tabs or navigate.
+  The page is not touched or reloaded. Can be switched off in the tray menu.
 - **Tray icon**: a pin from the Windows icon font, white on a dark taskbar and black on a light one – an outline when
   nothing is pinned, filled while at least one window is pinned.
 - **Tray menu** (left or right click, native Windows menu, follows light/dark mode): the pinned windows (click one to
