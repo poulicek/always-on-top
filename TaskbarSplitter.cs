@@ -45,13 +45,13 @@ internal sealed class TaskbarSplitter : IDisposable
             _enabled = value;
             if (value)
             {
-                RegisterShellHookWindow(_host.Handle);
+                _host.AddShellHook();
                 EnumWindows((h, _) => { Add(h); return true; }, IntPtr.Zero);
                 Log.Write($"separate taskbar buttons on: {_separated.Count} of {_keys.Count} windows separated");
             }
             else
             {
-                DeregisterShellHookWindow(_host.Handle);
+                _host.RemoveShellHook();
                 RestoreAll();
             }
         }

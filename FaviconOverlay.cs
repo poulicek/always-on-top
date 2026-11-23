@@ -10,9 +10,12 @@ namespace AlwaysOnTop;
 // EXPERIMENT (branch experiment/favicon-overlay, Settings.FaviconOverlay): every Edge browser window shows the favicon
 // of its current tab as the small overlay on its taskbar button (ITaskbarList3.SetOverlayIcon - accepted for windows of
 // other processes), updated when the tab changes. Nothing is injected and the page is not touched or reloaded.
-//   * Trigger: the window title changes (Edge shows the active tab's title) - an out-of-context
-//     EVENT_OBJECT_NAMECHANGE hook limited to the Edge processes that own browser windows. Captures run 0.7 s, 2.5 s
-//     and 6 s after the last change (the favicon can arrive after the title; a loading spinner is replaced later).
+//   * Trigger: the window title changes (Edge shows the active tab's title) - HSHELL_REDRAW from the shell hook (the
+//     taskbar's own "button text changed" notification, top-level windows only). A WinEvent NAMECHANGE hook on the Edge
+//     processes was dropped: Edge fires name changes for its whole UI (tab tooltips with memory usage, page content)
+//     and every one of them reached this process. One capture 0.5 s after the last change - no polling. The icon is captured twice 150 ms apart: if the two differ, the tab is still loading
+//     (spinner) and the previous overlay stays; only then follow-up captures run (1, 2, 3, 3 ... s) until the icon is
+//     still, for at most ~20 s.
 //   * Favicon: Edge does not expose it (UIA shows only the tab's buttons), so it is cut out of the window's own
 //     rendering: UIA gives the selected TabItem's rect, PrintWindow(PW_RENDERFULLCONTENT) renders the window (works
 //     when it is covered; not when minimized - the last overlay stays), and the first "ink" columns after the tab's
@@ -26,13 +29,11 @@ namespace AlwaysOnTop;
 // Off / Exit removes the overlays this class set.
 internal sealed class FaviconOverlay : IDisposable
 {
-    private const uint EVENT_OBJECT_NAMECHANGE = 0x800C;
+    private const int HSHELL_WINDOWCREATED = 1, HSHELL_WINDOWDESTROYED = 2, HSHELL_REDRAW = 6;
     private const uint PW_RENDERFULLCONTENT = 2;
-    private static readonly int[] PassesMs = { 700, 2500, 6000 };
+    private const int SettleMs = 500, MaxAttempts = 8;
 
-    private readonly WinEventProc _proc;
-    private readonly Control _ui;
-    private readonly Dictionary<uint, IntPtr> _hooks = new();          // Edge process id -> name-change hook
+    private readonly HostForm _ui;
     private readonly Dictionary<IntPtr, State> _windows = new();       // tracked browser windows
     private readonly HashSet<IntPtr> _ignored = new();                 // Edge windows without tabs (app windows)
     private ITaskbarList3? _taskbar;
@@ -46,10 +47,10 @@ internal sealed class FaviconOverlay : IDisposable
         public bool Busy;
     }
 
-    public FaviconOverlay(Control ui, bool enabled)
+    public FaviconOverlay(HostForm ui, bool enabled)
     {
         _ui = ui;
-        _proc = OnWinEvent;
+        _ui.ShellMessage += OnShellMessage;
         Enabled = enabled;
     }
 
@@ -60,8 +61,16 @@ internal sealed class FaviconOverlay : IDisposable
         {
             if (_enabled == value) return;
             _enabled = value;
-            if (value) EnumWindows((h, _) => { if (EdgeAppMode.IsBrowserWindow(h)) Track(h); return true; }, IntPtr.Zero);
-            else Clear();
+            if (value)
+            {
+                _ui.AddShellHook();
+                EnumWindows((h, _) => { if (EdgeAppMode.IsBrowserWindow(h)) Track(h); return true; }, IntPtr.Zero);
+            }
+            else
+            {
+                _ui.RemoveShellHook();
+                Clear();
+            }
         }
     }
 
@@ -74,18 +83,15 @@ internal sealed class FaviconOverlay : IDisposable
     private void Track(IntPtr hwnd)
     {
         _windows[hwnd] = new State();
-        GetWindowThreadProcessId(hwnd, out var pid);
-        if (!_hooks.ContainsKey(pid))
-        {
-            var hook = SetWinEventHook(EVENT_OBJECT_NAMECHANGE, EVENT_OBJECT_NAMECHANGE, IntPtr.Zero, _proc, pid, 0, WINEVENT_OUTOFCONTEXT);
-            if (hook != IntPtr.Zero) _hooks[pid] = hook;
-        }
         Schedule(hwnd);
     }
 
-    private void OnWinEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+    // Exact codes only: HSHELL_FLASH (0x8006) is a flashing button, not a title change.
+    private void OnShellMessage(int code, IntPtr hwnd)
     {
-        if (!_enabled || idObject != 0 || idChild != 0) return;              // only the window's own title
+        if (!_enabled) return;
+        if (code == HSHELL_WINDOWDESTROYED) { Forget(hwnd); _ignored.Remove(hwnd); return; }
+        if (code != HSHELL_REDRAW && code != HSHELL_WINDOWCREATED) return;
         if (_windows.ContainsKey(hwnd)) Schedule(hwnd);
         else if (!_ignored.Contains(hwnd) && EdgeAppMode.IsBrowserWindow(hwnd)) Track(hwnd);
     }
@@ -93,30 +99,38 @@ internal sealed class FaviconOverlay : IDisposable
     private void Schedule(IntPtr hwnd)
     {
         if (!_windows.TryGetValue(hwnd, out var state)) return;
-        var generation = ++state.Generation;
-        foreach (var delay in PassesMs)
-        {
-            var timer = new System.Windows.Forms.Timer { Interval = delay };
-            timer.Tick += (_, _) =>
-            {
-                timer.Dispose();
-                if (state.Generation == generation) Update(hwnd, state);
-            };
-            timer.Start();
-        }
+        Later(hwnd, state, ++state.Generation, SettleMs, attempt: 0);
     }
 
-    private void Update(IntPtr hwnd, State state)
+    private void Later(IntPtr hwnd, State state, int generation, int delay, int attempt)
     {
-        if (!_enabled || state.Busy) return;
+        var timer = new System.Windows.Forms.Timer { Interval = delay };
+        timer.Tick += (_, _) =>
+        {
+            timer.Dispose();
+            if (state.Generation == generation) Update(hwnd, state, generation, attempt);
+        };
+        timer.Start();
+    }
+
+    private void Update(IntPtr hwnd, State state, int generation, int attempt)
+    {
+        if (!_enabled) return;
         if (!IsWindow(hwnd)) { Forget(hwnd); return; }
+        if (state.Busy) { Later(hwnd, state, generation, 300, attempt); return; }
         state.Busy = true;
         Task.Run(() => Capture(hwnd)).ContinueWith(t => _ui.BeginInvoke(() =>
         {
             state.Busy = false;
-            var (captured, noTabs, blank) = t.Status == TaskStatus.RanToCompletion ? t.Result : (null, false, false);
+            var (captured, noTabs, blank, loading) = t.Status == TaskStatus.RanToCompletion ? t.Result : (null, false, false, false);
             using var icon = captured;
             if (!_enabled || !_windows.ContainsKey(hwnd)) return;
+            if (loading)
+            {
+                if (attempt < MaxAttempts && state.Generation == generation)
+                    Later(hwnd, state, generation, Math.Min(3000, 1000 * (attempt + 1)), attempt + 1);
+                return;
+            }
             if (noTabs)
             {
                 if (state.Icon != IntPtr.Zero) _taskbar?.SetOverlayIcon(hwnd, IntPtr.Zero, null);
@@ -158,8 +172,6 @@ internal sealed class FaviconOverlay : IDisposable
 
     private void Clear()
     {
-        foreach (var hook in _hooks.Values) UnhookWinEvent(hook);
-        _hooks.Clear();
         foreach (var (hwnd, state) in _windows)
         {
             state.Generation++;                                              // cancels pending passes
@@ -170,17 +182,27 @@ internal sealed class FaviconOverlay : IDisposable
         _windows.Clear();
     }
 
-    public void Dispose() => Clear();
+    public void Dispose()
+    {
+        _ui.ShellMessage -= OnShellMessage;
+        if (_enabled) _ui.RemoveShellHook();
+        Clear();
+    }
 
     // ---- capture (thread pool) ----
 
-    private static (Bitmap? Icon, bool NoTabs, bool Blank) Capture(IntPtr hwnd)
+    private static (Bitmap? Icon, bool NoTabs, bool Blank, bool Loading) Capture(IntPtr hwnd)
     {
-        if (!IsWindow(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd, out var wr)) return (null, false, false);
+        if (!IsWindow(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd, out var wr)) return (null, false, false, false);
         var (tab, close, address) = SelectedTab(hwnd);
-        if (tab == null) return (null, true, false);
-        if (address != null && IsBlank(address)) return (null, false, true);
-        return (CaptureTab(hwnd, wr, tab.Value, close), false, false);
+        if (tab == null) return (null, true, false, false);
+        if (address != null && IsBlank(address)) return (null, false, true, false);
+        var first = CaptureTab(hwnd, wr, tab.Value, close);
+        if (first == null) return (null, false, false, false);
+        Thread.Sleep(150);                                                   // a loading spinner moves, a favicon does not
+        using var second = CaptureTab(hwnd, wr, tab.Value, close);
+        if (second == null || Hash(second) != Hash(first)) { first.Dispose(); return (null, false, false, true); }
+        return (first, false, false, false);
     }
 
     private static bool IsBlank(string address)
@@ -314,7 +336,7 @@ internal sealed class FaviconOverlay : IDisposable
         path.AddArc(box.X, box.Bottom - 2 * radius, 2 * radius, 2 * radius, 90, 90);
         path.CloseFigure();
         using (var fill = new SolidBrush(Color.FromArgb(255, r, gr, b))) g.FillPath(fill, path);
-        using (var pen = new Pen(light ? Color.FromArgb(90, 0, 0, 0) : Color.FromArgb(110, 255, 255, 255), 1f)) g.DrawPath(pen, path);
+        using (var pen = new Pen(light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(48, 255, 255, 255), 1f)) g.DrawPath(pen, path);
         var inset = Math.Max(2, size / 8);
         g.DrawImage(icon, new Rectangle(inset, inset, size - 2 * inset, size - 2 * inset));
         return tile;

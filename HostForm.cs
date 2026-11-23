@@ -4,8 +4,23 @@ namespace AlwaysOnTop;
 internal sealed class HostForm : Form
 {
     public event Action<IpcCommand, IntPtr>? CommandReceived;
-    public event Action<int, IntPtr>? ShellMessage;                 // RegisterShellHookWindow notifications (code, hwnd)
+    public event Action<int, IntPtr>? ShellMessage;                 // RegisterShellHookWindow notifications (raw code, hwnd)
     private static readonly uint ShellHookMessage = RegisterWindowMessage("SHELLHOOK");
+    private int _shellHookUsers;
+
+    // Shell hook notifications are shared by several features: registered while at least one of them needs it.
+    public void AddShellHook()
+    {
+        if (_shellHookUsers++ == 0) RegisterShellHookWindow(Handle);
+    }
+
+    public void RemoveShellHook()
+    {
+        if (_shellHookUsers > 0 && --_shellHookUsers == 0) DeregisterShellHookWindow(Handle);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool RegisterShellHookWindow(IntPtr hwnd);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool DeregisterShellHookWindow(IntPtr hwnd);
 
     public HostForm()
     {
@@ -42,7 +57,7 @@ internal sealed class HostForm : Form
         }
         if (m.Msg == ShellHookMessage)
         {
-            ShellMessage?.Invoke((int)(m.WParam.ToInt64() & 0x7FFF), m.LParam);
+            ShellMessage?.Invoke((int)m.WParam.ToInt64(), m.LParam);
             return;
         }
         base.WndProc(ref m);

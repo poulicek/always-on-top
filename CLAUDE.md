@@ -182,18 +182,21 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   2 tabs → browser kept.
 - **EXPERIMENT: favicon overlay** (`FaviconOverlay`, `Settings.FaviconOverlay`, branch `experiment/favicon-overlay`,
   2026-11-23): `ITaskbarList3.SetOverlayIcon` works on windows of other processes (hr 0, verified on the taskbar).
-  Trigger: EVENT_OBJECT_NAMECHANGE hooks limited to the Edge processes that own browser windows (idObject 0 only),
-  captures 0.7 / 2.5 / 6 s after the last title change (favicon after title, loading spinner). Edge does not expose
-  the favicon in UIA (TabItem children: mute, collaborator photos, close button), so: selected TabItem + its
-  `*CloseButton` child via UIA, PrintWindow(PW_RENDERFULLCONTENT) of the window (works when covered, not minimized),
-  favicon box = the close button mirrored (same size/height, same distance from the tab's left edge as the close
-  button from its right edge); fallback ink scan. Tab background → transparency (exact most common colour, alpha
-  from distance with a dead zone – a rounded background colour left a grey square). Edge's profile badge (work
-  briefcase) is part of the button icon, not an overlay – no conflict. The favicon is drawn (inset) on a rounded tile
-  in the tab's background colour with a thin outline (`Plate`). No overlay for a blank tab (address bar value empty,
-  about:blank, edge://newtab – read in the same UIA walk) and never for windows without TabItems (app windows,
-  installed sites – their overlay is removed and they are ignored). Measured with real use: ~0.3 s CPU / min,
-  16 MB private. Off/Exit clears the overlays.
+  Trigger: HSHELL_REDRAW from the shell hook (taskbar title change, top-level windows only; `HostForm.AddShellHook`
+  is reference-counted, shared with TaskbarSplitter; exact codes – HSHELL_FLASH 0x8006 ignored). A WinEvent
+  NAMECHANGE hook on the Edge processes was tried first and dropped (Edge fires name changes for its whole UI). One
+  capture 0.5 s after the last change; the icon is captured twice 150 ms apart – different = loading spinner →
+  previous overlay stays, follow-ups (1, 2, 3 s …, max 8) run only until it is still. No polling otherwise.
+  Edge does not expose the favicon in UIA (TabItem children: mute, collaborator photos, close button), so: selected
+  TabItem + its `*CloseButton` child via UIA, PrintWindow(PW_RENDERFULLCONTENT) of the window (works when covered,
+  not minimized), favicon box = the close button mirrored (same size/height, same distance from the tab's left edge
+  as the close button from its right edge); fallback ink scan. Tab background → transparency (exact most common
+  colour, alpha from distance with a dead zone – a rounded background colour left a grey square), then drawn inset on
+  a rounded tile in the tab's background colour with a very light outline (`Plate`; a darker outline looked
+  cramped). Edge's profile badge (work briefcase) is part of the button icon, not an overlay – no conflict. No
+  overlay for a blank tab (address bar empty, about:blank, edge://newtab – same UIA walk) and never for windows
+  without TabItems (app windows, installed sites – overlay removed, window ignored). Measured with real use (A/B,
+  feature off/on): ~80 ms CPU per minute, ~5 MB private. Off/Exit clears the overlays.
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a
