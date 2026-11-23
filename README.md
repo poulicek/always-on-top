@@ -36,6 +36,10 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   Unpinning closes the app window and restores the browser window exactly as it was. The page loads again in the app
   window (logins are kept; video position or unsaved input are not carried over). Pinning Edge from the title-bar menu
   keeps the normal browser window. Can be switched off in the tray menu.
+- **Open as app** (Microsoft Edge): the title-bar menu of an Edge browser window also offers *Open as app* – the
+  current tab opens as an Edge app window (no tabs, no address bar, its own taskbar button with the site's icon) in
+  the same place and size. A window that had only this tab is closed; with more tabs it stays open. The page loads
+  again in the app window.
 - **Tray icon**: a pin from the Windows icon font, white on a dark taskbar and black on a light one – an outline when
   nothing is pinned, filled while at least one window is pinned.
 - **Tray menu** (left or right click, native Windows menu, follows light/dark mode): the pinned windows (click one to

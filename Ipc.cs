@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace AlwaysOnTop;
 
 // Commands a second process instance can send to the running app (registered window message to the host window).
-internal enum IpcCommand { None = 0, Menu = 1, Exit = 2, Status = 3, SplitOn = 4, SplitOff = 5, Pin = 6, Unpin = 7, PinCorner = 8 }
+internal enum IpcCommand { None = 0, Menu = 1, Exit = 2, Status = 3, SplitOn = 4, SplitOff = 5, Pin = 6, Unpin = 7, PinCorner = 8, OpenApp = 9 }
 
 internal static class Ipc
 {
@@ -20,6 +20,7 @@ internal static class Ipc
         "--pin" => IpcCommand.Pin,               // dev/test: --pin <hwnd> / --unpin <hwnd> (decimal window handle)
         "--unpin" => IpcCommand.Unpin,
         "--pin-corner" => IpcCommand.PinCorner,  // dev/test: pin as a corner dock would (auto pin)
+        "--open-app" => IpcCommand.OpenApp,      // dev/test: "Open as app" on a window
         _ => IpcCommand.None
     };
 

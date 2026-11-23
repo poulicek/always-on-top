@@ -29,7 +29,7 @@ namespace AlwaysOnTop;
 // unsaved input of the original tab is not carried over; the original tab keeps running minimized).
 internal sealed class EdgeAppMode : IDisposable
 {
-    private const int SW_MINIMIZE = 6, SW_RESTORE = 9;
+    private const int SW_MAXIMIZE = 3, SW_MINIMIZE = 6, SW_RESTORE = 9;
     private const uint WM_CLOSE = 0x0010;
 
     private readonly Pinner _pinner;
@@ -75,24 +75,8 @@ internal sealed class EdgeAppMode : IDisposable
     {
         if (!Enabled || !IsWindow(original) || !_pinner.IsPinned(original) || !GetWindowRect(original, out var rect)) return;
         var corner = Compact.DockedCorner(original);                       // read before the browser window is minimized
-        var exe = ImagePath(original);
-        if (exe == null) return;
-        var carried = CarriedArguments(original);
-        var profile = ProfileDirectory(original, carried.UserDataDir);
-        var before = EdgeWindows();
-        var args = carried.Text + (profile != null ? $"--profile-directory=\"{profile}\" " : "") + $"--app=\"{url}\"";
-        try { Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false }); }
-        catch (Exception ex) { Log.Write("edge app: start failed: " + ex.Message); return; }
-        Log.Write($"edge app: opening {url} (profile {profile ?? "?"})");
-
-        // Wait (up to 6 s) for the new top-level Edge window.
-        var started = Environment.TickCount64;
-        var timer = new System.Windows.Forms.Timer { Interval = 100 };
-        timer.Tick += (_, _) =>
+        Launch(original, url, app =>
         {
-            var app = EdgeWindows().FirstOrDefault(h => !before.Contains(h) && WindowTitle(h).Length > 0);
-            if (app == IntPtr.Zero && Environment.TickCount64 - started < 6000) return;
-            timer.Dispose();
             if (app == IntPtr.Zero) { Log.Write("edge app: app window did not appear - original kept pinned"); Declined?.Invoke(original); return; }
             if (!IsWindow(original) || !_pinner.IsPinned(original))
             {
@@ -101,6 +85,71 @@ internal sealed class EdgeAppMode : IDisposable
             }
             Compact.Place(app, rect, corner);
             SwapIn(app, original, auto, retry: true);
+        });
+    }
+
+    // "Open as app" from the title-bar menu of an Edge browser window: the current tab opens as an Edge app window
+    // (same profile) on the browser window's place and size. A window with only that one tab is then closed (WM_CLOSE,
+    // so Edge still asks about unsaved input); with more tabs the browser window stays as it is. A pinned browser
+    // window hands its pin over to the app window. The page loads again in the app window.
+    public void OpenAsApp(IntPtr hwnd)
+    {
+        if (!IsBrowserWindow(hwnd) || !_busy.Add(hwnd)) return;
+        Task.Run(() => ReadBrowser(hwnd)).ContinueWith(t =>
+            _ui.BeginInvoke(() =>
+            {
+                _busy.Remove(hwnd);
+                var (url, tabs) = t.Status == TaskStatus.RanToCompletion ? t.Result : (null, 0);
+                if (url == null || !IsWindow(hwnd) || !GetWindowRect(hwnd, out var rect))
+                {
+                    Log.Write($"open as app: no address bar in '{WindowTitle(hwnd)}'");
+                    return;
+                }
+                var maximized = IsZoomed(hwnd);
+                var pinned = _pinner.IsPinned(hwnd);
+                Launch(hwnd, url, app =>
+                {
+                    if (app == IntPtr.Zero) { Log.Write("open as app: app window did not appear"); return; }
+                    if (maximized) ShowWindow(app, SW_MAXIMIZE);
+                    else
+                    {
+                        SetWindowPos(app, IntPtr.Zero, rect.Left, rect.Top, rect.Width, rect.Height, SWP_NOZORDER);
+                        Compact.KeepInWorkArea(app);
+                    }
+                    if (pinned)
+                    {
+                        _converting = true;
+                        try { _pinner.Pin(app, auto: false); }
+                        finally { _converting = false; }
+                    }
+                    if (tabs == 1 && IsWindow(hwnd)) PostMessage(hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                    Log.Write($"open as app: '{WindowTitle(app)}' opened, browser window {(tabs == 1 ? "closed (single tab)" : $"kept ({tabs} tabs)")}");
+                });
+            }));
+    }
+
+    // Starts `msedge --app=<url>` in the same Edge instance and profile as `original` and reports the new top-level
+    // Edge window (or IntPtr.Zero after 6 s) on the UI thread.
+    private static void Launch(IntPtr original, string url, Action<IntPtr> done)
+    {
+        var exe = ImagePath(original);
+        if (exe == null) { done(IntPtr.Zero); return; }
+        var carried = CarriedArguments(original);
+        var profile = ProfileDirectory(original, carried.UserDataDir);
+        var before = EdgeWindows();
+        var args = carried.Text + (profile != null ? $"--profile-directory=\"{profile}\" " : "") + $"--app=\"{url}\"";
+        try { Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false }); }
+        catch (Exception ex) { Log.Write("edge app: start failed: " + ex.Message); done(IntPtr.Zero); return; }
+        Log.Write($"edge app: opening {url} (profile {profile ?? "?"})");
+
+        var started = Environment.TickCount64;
+        var timer = new System.Windows.Forms.Timer { Interval = 100 };
+        timer.Tick += (_, _) =>
+        {
+            var app = EdgeWindows().FirstOrDefault(h => !before.Contains(h) && WindowTitle(h).Length > 0);
+            if (app == IntPtr.Zero && Environment.TickCount64 - started < 6000) return;
+            timer.Dispose();
+            done(app);
         };
         timer.Start();
     }
@@ -162,6 +211,17 @@ internal sealed class EdgeAppMode : IDisposable
     private static bool IsEdgeWindow(IntPtr hwnd) =>
         ClassName(hwnd) == "Chrome_WidgetWin_1" && string.Equals(Path.GetFileName(ImagePath(hwnd)), "msedge.exe", StringComparison.OrdinalIgnoreCase);
 
+    // An Edge BROWSER window (tabs, address bar) - not an app window or installed site. Cheap enough for every
+    // system-menu patch: class and title first ("<page> - <profile> - Microsoft Edge"; app windows show only the page
+    // title), the process image last.
+    public static bool IsBrowserWindow(IntPtr hwnd)
+    {
+        if (ClassName(hwnd) != "Chrome_WidgetWin_1" || GetWindow(hwnd, 4 /* GW_OWNER */) != IntPtr.Zero) return false;
+        var title = WindowTitle(hwnd);
+        return title.EndsWith("Edge", StringComparison.Ordinal) && title.Contains("Microsoft")
+            && string.Equals(Path.GetFileName(ImagePath(hwnd)), "msedge.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static HashSet<IntPtr> EdgeWindows()
     {
         var set = new HashSet<IntPtr>();
@@ -199,6 +259,34 @@ internal sealed class EdgeAppMode : IDisposable
                 queue.Enqueue((child, depth + 1));
         }
         return null;
+    }
+
+    // Address and number of tabs (TabItems outside web content). Walks the whole browser UI (max 1500 elements).
+    private static (string? Url, int Tabs) ReadBrowser(IntPtr hwnd)
+    {
+        var root = AutomationElement.FromHandle(hwnd);
+        var walker = TreeWalker.ControlViewWalker;
+        var queue = new Queue<(AutomationElement El, int Depth)>();
+        queue.Enqueue((root, 0));
+        string? url = null;
+        var tabs = 0;
+        var visited = 0;
+        while (queue.Count > 0 && visited++ < 1500)
+        {
+            var (el, depth) = queue.Dequeue();
+            var type = el.Current.ControlType;
+            if (type == ControlType.Document) continue;
+            if (type == ControlType.TabItem) { tabs++; continue; }
+            if (url == null && type == ControlType.Edit && el.TryGetCurrentPattern(ValuePattern.Pattern, out var p))
+            {
+                var value = ((ValuePattern)p).Current.Value?.Trim() ?? "";
+                if (LooksLikeAddress(value)) url = value.Contains("://") ? value : "https://" + value;
+            }
+            if (depth >= 14) continue;
+            for (var child = walker.GetFirstChild(el); child != null; child = walker.GetNextSibling(child))
+                queue.Enqueue((child, depth + 1));
+        }
+        return (url, tabs);
     }
 
     private static bool LooksLikeAddress(string v) =>

@@ -14,13 +14,17 @@ namespace AlwaysOnTop;
 //    keyboard hooks – installed only while such a menu is open, so normal input never passes through this process –
 //    catch the choice: click on the item (MenuItemFromPoint), Enter/Space on
 //    the highlighted item, or the "T" mnemonic. The target ignores the unknown WM_SYSCOMMAND id.
+//  * Edge browser windows also get "Open as app" (EdgeAppMode.OpenAsApp, mnemonic "A") right below it.
 internal sealed class SystemMenuHook : IDisposable
 {
     private const uint ID_TOPMOST = 0x7A10;     // < 0xF000, low 4 bits zero (WM_SYSCOMMAND rule)
     private const uint ID_SEPARATOR = 0x7A20;
+    private const uint ID_APP = 0x7A30;         // "Open as app", only in Edge browser windows
     private const string MenuText = "Always on &Top";
+    private const string AppText = "Open as &app";
 
     public event Action<IntPtr>? ToggleRequested;   // top-level window whose item was chosen
+    public event Action<IntPtr>? OpenAsAppRequested;
     public event Action<IntPtr>? Foreground;
 
     private readonly Control _ui;
@@ -37,9 +41,12 @@ internal sealed class SystemMenuHook : IDisposable
     private IntPtr _activeMenu, _activePopup, _activeOwner;
     private int _childPopups;                                        // submenus open on top of it
 
-    public SystemMenuHook(Control ui)
+    private readonly Func<IntPtr, bool> _offerApp;
+
+    public SystemMenuHook(Control ui, Func<IntPtr, bool> offerApp)
     {
         _ui = ui;
+        _offerApp = offerApp;
         _winEventProc = OnWinEvent;
         _mouseProc = OnMouse;
         _keyboardProc = OnKeyboard;
@@ -98,6 +105,12 @@ internal sealed class SystemMenuHook : IDisposable
                 InsertItem(hmenu, count + 1, false);
             }
         }
+        if (GetMenuState(hmenu, ID_APP, MF_BYCOMMAND) == uint.MaxValue && _offerApp(hwnd))
+        {
+            var count = GetMenuItemCount(hmenu);
+            for (var i = 0; i < count; i++)
+                if (GetMenuItemID(hmenu, i) == ID_TOPMOST) { InsertText(hmenu, i + 1, ID_APP, AppText); break; }
+        }
         if (!_patched.ContainsKey(hwnd) && _patched.Count % 200 == 199)
             foreach (var dead in _patched.Keys.Where(h => !IsWindow(h)).ToList()) _patched.Remove(dead);
         _patched[hwnd] = hmenu;
@@ -130,6 +143,20 @@ internal sealed class SystemMenuHook : IDisposable
         InsertMenuItem(hmenu, (uint)pos, true, ref mii);
     }
 
+    private static void InsertText(IntPtr hmenu, int pos, uint id, string text)
+    {
+        var mii = new MENUITEMINFO
+        {
+            cbSize = (uint)Marshal.SizeOf<MENUITEMINFO>(),
+            fMask = MIIM_FTYPE | MIIM_ID | MIIM_STRING,
+            fType = MFT_STRING,
+            wID = id,
+            dwTypeData = text,
+            cch = (uint)text.Length,
+        };
+        InsertMenuItem(hmenu, (uint)pos, true, ref mii);
+    }
+
     private static void SyncCheck(IntPtr hmenu, IntPtr hwnd) =>
         CheckMenuItem(hmenu, ID_TOPMOST, MF_BYCOMMAND | (IsTopmost(hwnd) ? MF_CHECKED : MF_UNCHECKED));
 
@@ -150,6 +177,14 @@ internal sealed class SystemMenuHook : IDisposable
         var hwnd = _activeOwner;
         _ui.BeginInvoke(() => ToggleRequested?.Invoke(hwnd));
     }
+
+    private void QueueOpenAsApp()
+    {
+        var hwnd = _activeOwner;
+        _ui.BeginInvoke(() => OpenAsAppRequested?.Invoke(hwnd));
+    }
+
+    private bool HasAppItem => GetMenuState(_activeMenu, ID_APP, MF_BYCOMMAND) != uint.MaxValue;
 
     // ---- hooks ----
 
@@ -223,7 +258,9 @@ internal sealed class SystemMenuHook : IDisposable
             {
                 var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
                 var idx = MenuItemFromPoint(IntPtr.Zero, _activeMenu, info.pt);
-                if (idx >= 0 && GetMenuItemID(_activeMenu, idx) == ID_TOPMOST) QueueToggle();
+                var id = idx >= 0 ? GetMenuItemID(_activeMenu, idx) : 0;
+                if (id == ID_TOPMOST) QueueToggle();
+                else if (id == ID_APP) QueueOpenAsApp();
             }
         }
         return CallNextHookEx(_mouseHook, nCode, wParam, lParam);
@@ -241,10 +278,16 @@ internal sealed class SystemMenuHook : IDisposable
                 {
                     var state = GetMenuState(_activeMenu, ID_TOPMOST, MF_BYCOMMAND);
                     if (state != uint.MaxValue && (state & MF_HILITE) != 0) QueueToggle();
+                    var app = GetMenuState(_activeMenu, ID_APP, MF_BYCOMMAND);
+                    if (app != uint.MaxValue && (app & MF_HILITE) != 0) QueueOpenAsApp();
                 }
                 else if (vk == 'T')
                 {
                     QueueToggle();
+                }
+                else if (vk == 'A' && HasAppItem)
+                {
+                    QueueOpenAsApp();
                 }
             }
         }
@@ -263,6 +306,7 @@ internal sealed class SystemMenuHook : IDisposable
             if (!IsWindow(hwnd)) continue;
             DeleteMenu(hmenu, ID_TOPMOST, MF_BYCOMMAND);
             DeleteMenu(hmenu, ID_SEPARATOR, MF_BYCOMMAND);
+            DeleteMenu(hmenu, ID_APP, MF_BYCOMMAND);
         }
         _patched.Clear();
     }

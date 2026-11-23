@@ -43,7 +43,8 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   GitHub to ship it. Every push to `main` builds the same files as a workflow artifact.
 - Drive the running app with a second instance: `"...\Always on Top.exe" --menu|--exit|--status` (`--status` writes
   pinned windows, settings and working set to the log). Dev commands: `--pin <hwnd>`, `--unpin <hwnd>`,
-  `--pin-corner <hwnd>` (pins like a corner dock), `--split-on`, `--split-off` (decimal window handles).
+  `--pin-corner <hwnd>` (pins like a corner dock), `--open-app <hwnd>`, `--split-on`, `--split-off` (decimal window
+  handles).
 - Log: `%LOCALAPPDATA%\Always on Top\log.txt`.
 - **Test safety**: never touch windows the tests did not start. Do not take a test window from
   `GetForegroundWindow()` – Windows does not always hand the foreground to a new process, and the foreground window
@@ -172,6 +173,13 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   resize. Tested with dev commands on a throwaway WinForms window: dock + `--pin-corner` → 618 × 768 snug in the
   corner, `--unpin` → original size anchored to the corner; moved away + unpin; maximized + unpin + restore; `--pin`
   (no resize); `--exit` (restored). The real drag-out path (cursor anchor) is not covered by a test.
+- **Open as app** (`SystemMenuHook` item `0x7A30` "Open as &app", only where `EdgeAppMode.IsBrowserWindow` – class,
+  title "… - Microsoft Edge", msedge.exe; checked on every patch, so it must stay cheap): `EdgeAppMode.OpenAsApp`
+  reads address + tab count (UIA, TabItems outside Document subtrees), `Launch` (shared with the corner conversion)
+  starts the app window, which gets the browser's rect (or is maximized), inherits a pin, and a single-tab browser
+  window gets WM_CLOSE (Edge still asks about unsaved input). Edge's Win32 system menu has only the standard items, so
+  the mnemonic "A" is free. Tested on an isolated guest Edge: 1 tab → app window on the same rect, browser closed;
+  2 tabs → browser kept.
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a

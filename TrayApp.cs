@@ -29,7 +29,7 @@ internal sealed class TrayApp : ApplicationContext
         _pinner.Changed += UpdateTray;
         _pinner.Failed += msg => _tray.ShowBalloonTip(5000, Program.AppName, msg, ToolTipIcon.Warning);
 
-        _menuHook = new SystemMenuHook(_host);
+        _menuHook = new SystemMenuHook(_host, EdgeAppMode.IsBrowserWindow);
         _menuHook.ToggleRequested += hwnd => { _pinner.Toggle(hwnd); _menuHook.SyncCheck(hwnd); };
         _menuHook.Foreground += _pinner.OnForeground;
 
@@ -41,6 +41,7 @@ internal sealed class TrayApp : ApplicationContext
         _updater.RestartRequested += Restart;
         _edgeApp = new EdgeAppMode(_pinner, _host, _settings.EdgeAppWindows);
         _shrinker = new CornerShrinker(_pinner, _edgeApp, _settings.CompactCornerPins);
+        _menuHook.OpenAsAppRequested += _edgeApp.OpenAsApp;
         _snapper.DragEnded += OnDragEnded;
         _snapper.CornerChanged += (hwnd, inCorner) => { if (_settings.AutoPinCorner) _pinner.CornerPreview(hwnd, inCorner); };
 
@@ -231,6 +232,7 @@ internal sealed class TrayApp : ApplicationContext
             case IpcCommand.Pin: if (Native.IsWindow(argument)) _pinner.Pin(argument, auto: false); break;
             case IpcCommand.Unpin: if (Native.IsWindow(argument)) _pinner.Unpin(argument); break;
             case IpcCommand.PinCorner: if (Native.IsWindow(argument)) _pinner.Pin(argument, auto: true); break;
+            case IpcCommand.OpenApp: if (Native.IsWindow(argument)) _edgeApp.OpenAsApp(argument); break;
             case IpcCommand.SplitOn or IpcCommand.SplitOff:
                 if (_settings.SeparateTaskbarButtons != (command == IpcCommand.SplitOn)) ToggleSplit();
                 break;
