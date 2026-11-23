@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Automation;
@@ -17,7 +18,11 @@ namespace AlwaysOnTop;
 //     when it is covered; not when minimized - the last overlay stays), and the first "ink" columns after the tab's
 //     edge give the icon; it is cut as a 16 DIP square (the overlay's own size) and the tab background is turned into
 //     transparency.
-//   * Edge uses the same overlay for its profile badge (e.g. a work profile's briefcase); this replaces it.
+//   * The favicon sits on a rounded tile in the tab's own background colour (what the site designed it for) with a
+//     thin outline, so it stays visible on light and dark taskbars.
+//   * Blank tab (empty address bar - new tab page -, about:blank, edge://newtab): no overlay.
+//   * Only windows with a tab strip: app windows and installed sites manage their own icon - a tracked window without
+//     tabs gets its overlay removed and is ignored from then on.
 // Off / Exit removes the overlays this class set.
 internal sealed class FaviconOverlay : IDisposable
 {
@@ -29,6 +34,7 @@ internal sealed class FaviconOverlay : IDisposable
     private readonly Control _ui;
     private readonly Dictionary<uint, IntPtr> _hooks = new();          // Edge process id -> name-change hook
     private readonly Dictionary<IntPtr, State> _windows = new();       // tracked browser windows
+    private readonly HashSet<IntPtr> _ignored = new();                 // Edge windows without tabs (app windows)
     private ITaskbarList3? _taskbar;
     private bool _enabled;
 
@@ -62,7 +68,7 @@ internal sealed class FaviconOverlay : IDisposable
     // Foreground changes (from SystemMenuHook) discover new browser windows and new Edge processes.
     public void OnForeground(IntPtr hwnd)
     {
-        if (_enabled && !_windows.ContainsKey(hwnd) && EdgeAppMode.IsBrowserWindow(hwnd)) Track(hwnd);
+        if (_enabled && !_windows.ContainsKey(hwnd) && !_ignored.Contains(hwnd) && EdgeAppMode.IsBrowserWindow(hwnd)) Track(hwnd);
     }
 
     private void Track(IntPtr hwnd)
@@ -81,7 +87,7 @@ internal sealed class FaviconOverlay : IDisposable
     {
         if (!_enabled || idObject != 0 || idChild != 0) return;              // only the window's own title
         if (_windows.ContainsKey(hwnd)) Schedule(hwnd);
-        else if (EdgeAppMode.IsBrowserWindow(hwnd)) Track(hwnd);
+        else if (!_ignored.Contains(hwnd) && EdgeAppMode.IsBrowserWindow(hwnd)) Track(hwnd);
     }
 
     private void Schedule(IntPtr hwnd)
@@ -108,8 +114,30 @@ internal sealed class FaviconOverlay : IDisposable
         Task.Run(() => Capture(hwnd)).ContinueWith(t => _ui.BeginInvoke(() =>
         {
             state.Busy = false;
-            using var icon = t.Status == TaskStatus.RanToCompletion ? t.Result : null;
-            if (icon == null || !_enabled || !_windows.ContainsKey(hwnd)) return;
+            var (captured, noTabs, blank) = t.Status == TaskStatus.RanToCompletion ? t.Result : (null, false, false);
+            using var icon = captured;
+            if (!_enabled || !_windows.ContainsKey(hwnd)) return;
+            if (noTabs)
+            {
+                if (state.Icon != IntPtr.Zero) _taskbar?.SetOverlayIcon(hwnd, IntPtr.Zero, null);
+                Forget(hwnd);
+                if (_ignored.Count > 256) _ignored.RemoveWhere(h => !IsWindow(h));
+                _ignored.Add(hwnd);
+                Log.Write($"favicon overlay: '{WindowTitle(hwnd)}' has no tabs - left alone");
+                return;
+            }
+            if (blank)
+            {
+                if (state.Icon != IntPtr.Zero)
+                {
+                    _taskbar?.SetOverlayIcon(hwnd, IntPtr.Zero, null);
+                    DestroyIcon(state.Icon);
+                    state.Icon = IntPtr.Zero;
+                }
+                state.Hash = 0;
+                return;
+            }
+            if (icon == null) return;
             var hash = Hash(icon);
             if (hash == state.Hash) return;
             var hicon = icon.GetHicon();
@@ -146,11 +174,26 @@ internal sealed class FaviconOverlay : IDisposable
 
     // ---- capture (thread pool) ----
 
-    private static Bitmap? Capture(IntPtr hwnd)
+    private static (Bitmap? Icon, bool NoTabs, bool Blank) Capture(IntPtr hwnd)
     {
-        if (!IsWindow(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd, out var wr)) return null;
-        var (tab, close) = SelectedTab(hwnd);
-        if (tab is not { } t || t.IsEmpty || double.IsInfinity(t.Width)) return null;
+        if (!IsWindow(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd, out var wr)) return (null, false, false);
+        var (tab, close, address) = SelectedTab(hwnd);
+        if (tab == null) return (null, true, false);
+        if (address != null && IsBlank(address)) return (null, false, true);
+        return (CaptureTab(hwnd, wr, tab.Value, close), false, false);
+    }
+
+    private static bool IsBlank(string address)
+    {
+        var a = address.Trim();
+        return a.Length == 0 || a.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase)
+               || a.StartsWith("edge://newtab", StringComparison.OrdinalIgnoreCase)
+               || a.StartsWith("chrome://newtab", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static Bitmap? CaptureTab(IntPtr hwnd, RECT wr, System.Windows.Rect t, System.Windows.Rect? close)
+    {
+        if (t.IsEmpty || double.IsInfinity(t.Width)) return null;
         var scale = Edges.Scale(hwnd);
 
         using var shot = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppArgb);
@@ -172,7 +215,9 @@ internal sealed class FaviconOverlay : IDisposable
             var area = new Rectangle(bx - margin, by - margin, size + 2 * margin, size + 2 * margin);
             if (area.X < 0 || area.Y < 0 || area.Right > shot.Width || area.Bottom > shot.Height) return null;
             using var around = shot.Clone(area, PixelFormat.Format32bppArgb);
-            return Cut(around, margin, margin, size, Background(Pixels(around)));
+            var bg = Background(Pixels(around));
+            using var cut = Cut(around, margin, margin, size, bg);
+            return Plate(cut, bg);
         }
         var x = (int)t.X - wr.Left;
         var y = (int)t.Y - wr.Top;
@@ -183,35 +228,39 @@ internal sealed class FaviconOverlay : IDisposable
         return ExtractIcon(region, (int)Math.Round(16 * scale), (int)Math.Round(6 * scale));
     }
 
-    // The selected tab of the browser window and its close button (UIA, web content skipped).
-    private static (System.Windows.Rect? Tab, System.Windows.Rect? Close) SelectedTab(IntPtr hwnd)
+    // The selected tab of the browser window, its close button and the address bar's text (UIA, web content skipped;
+    // address null when no address bar was found).
+    private static (System.Windows.Rect? Tab, System.Windows.Rect? Close, string? Address) SelectedTab(IntPtr hwnd)
     {
+        System.Windows.Rect? tab = null, close = null;
+        string? address = null;
         var walker = TreeWalker.ControlViewWalker;
         var queue = new Queue<(AutomationElement El, int Depth)>();
         queue.Enqueue((AutomationElement.FromHandle(hwnd), 0));
         var visited = 0;
-        while (queue.Count > 0 && visited++ < 1500)
+        while (queue.Count > 0 && visited++ < 1500 && (tab == null || address == null))
         {
             var (el, depth) = queue.Dequeue();
             var type = el.Current.ControlType;
             if (type == ControlType.Document) continue;
             if (type == ControlType.TabItem)
             {
-                if (el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var p) && ((SelectionItemPattern)p).Current.IsSelected)
+                if (tab == null && el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var p) && ((SelectionItemPattern)p).Current.IsSelected)
                 {
-                    System.Windows.Rect? close = null;
                     var raw = TreeWalker.RawViewWalker;
                     for (var child = raw.GetFirstChild(el); child != null; child = raw.GetNextSibling(child))
                         if (child.Current.ClassName.Contains("CloseButton", StringComparison.Ordinal)) { close = child.Current.BoundingRectangle; break; }
-                    return (el.Current.BoundingRectangle, close);
+                    tab = el.Current.BoundingRectangle;
                 }
                 continue;
             }
+            if (address == null && type == ControlType.Edit && el.TryGetCurrentPattern(ValuePattern.Pattern, out var v))
+                address = ((ValuePattern)v).Current.Value ?? "";
             if (depth >= 14) continue;
             for (var child = walker.GetFirstChild(el); child != null; child = walker.GetNextSibling(child))
                 queue.Enqueue((child, depth + 1));
         }
-        return (null, null);
+        return (tab, close, address);
     }
 
     // Fallback without a close button. Background = the most common colour of the tab's left part. The icon starts at the first column (after the tab's
@@ -240,7 +289,35 @@ internal sealed class FaviconOverlay : IDisposable
         var left = (x0 + x1 + 1) / 2 - size / 2;
         var upper = (y0 + y1 + 1) / 2 - size / 2;
 
-        return Cut(region, left, upper, size, bg);
+        using var cut = Cut(region, left, upper, size, bg);
+        return Plate(cut, bg);
+    }
+
+    // Rounded tile in the tab's background colour with a thin outline (dark on a light tile, light on a dark one); the
+    // favicon is drawn inside with a small inset.
+    private static Bitmap Plate(Bitmap icon, int bg)
+    {
+        var size = icon.Width;
+        var tile = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+        using var g = Graphics.FromImage(tile);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        int r = (bg >> 16) & 255, gr = (bg >> 8) & 255, b = bg & 255;
+        var light = 0.299 * r + 0.587 * gr + 0.114 * b > 140;
+        var radius = size / 4f;
+        var box = new RectangleF(0.5f, 0.5f, size - 1f, size - 1f);
+        using var path = new GraphicsPath();
+        path.AddArc(box.X, box.Y, 2 * radius, 2 * radius, 180, 90);
+        path.AddArc(box.Right - 2 * radius, box.Y, 2 * radius, 2 * radius, 270, 90);
+        path.AddArc(box.Right - 2 * radius, box.Bottom - 2 * radius, 2 * radius, 2 * radius, 0, 90);
+        path.AddArc(box.X, box.Bottom - 2 * radius, 2 * radius, 2 * radius, 90, 90);
+        path.CloseFigure();
+        using (var fill = new SolidBrush(Color.FromArgb(255, r, gr, b))) g.FillPath(fill, path);
+        using (var pen = new Pen(light ? Color.FromArgb(90, 0, 0, 0) : Color.FromArgb(110, 255, 255, 255), 1f)) g.DrawPath(pen, path);
+        var inset = Math.Max(2, size / 8);
+        g.DrawImage(icon, new Rectangle(inset, inset, size - 2 * inset, size - 2 * inset));
+        return tile;
     }
 
     private static int[] Pixels(Bitmap bmp)
