@@ -22,7 +22,7 @@ namespace AlwaysOnTop;
 //     edge give the icon; it is cut as a 16 DIP square (the overlay's own size) and the tab background is turned into
 //     transparency.
 //   * The favicon sits on a rounded tile in the tab's own background colour (what the site designed it for), so it
-//     stays visible on light and dark taskbars (Windows draws a faint edge around overlays; no outline of our own).
+//     stays visible on light and dark taskbars (no outline - it made the icon look cramped).
 //   * Blank tab (empty address bar - new tab page -, about:blank, edge://newtab): no overlay.
 //   * Only windows with a tab strip: app windows and installed sites manage their own icon - a tracked window without
 //     tabs gets its overlay removed and is ignored from then on.
@@ -154,7 +154,7 @@ internal sealed class FaviconOverlay : IDisposable
             if (icon == null) return;
             var hash = Hash(icon);
             if (hash == state.Hash) return;
-            var hicon = icon.GetHicon();
+            var hicon = ToIcon(icon);
             _taskbar ??= CreateTaskbar();
             var hr = _taskbar?.SetOverlayIcon(hwnd, hicon, WindowTitle(hwnd)) ?? -1;
             if (hr != 0) { DestroyIcon(hicon); Log.Write($"favicon overlay: SetOverlayIcon failed 0x{hr:X8}"); return; }
@@ -315,8 +315,8 @@ internal sealed class FaviconOverlay : IDisposable
         return Plate(cut, bg);
     }
 
-    // Rounded tile in the tab's background colour (no outline - Windows draws a faint edge around overlays itself; an
-    // outline made the icon look cramped); the favicon is drawn inside with a small inset.
+    // Rounded tile in the tab's background colour (no outline - an outline made the icon look cramped; the
+    // icon is made by ToIcon); the favicon is drawn inside with a small inset.
     private static Bitmap Plate(Bitmap icon, int bg)
     {
         var size = icon.Width;
@@ -408,7 +408,46 @@ internal sealed class FaviconOverlay : IDisposable
     }
 
     [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    // 32-bit icon from the exact pixels (straight alpha, as GDI+ holds them) in a top-down DIB section plus an empty
+    // mask. Bitmap.GetHicon - and GetHbitmap + CreateIconIndirect - blend semi-transparent pixels against black, which
+    // put a grey fringe around the tile's rounded corners (looked like an outline drawn by the taskbar; it was not).
+    private static IntPtr ToIcon(Bitmap src)
+    {
+        int w = src.Width, h = src.Height;
+        var header = new BITMAPINFOHEADER { biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+        var dib = CreateDIBSection(IntPtr.Zero, ref header, 0, out var bits, IntPtr.Zero, 0);
+        if (dib == IntPtr.Zero) return src.GetHicon();
+        var px = Pixels(src);
+        Marshal.Copy(px, 0, bits, px.Length);
+        var mask = CreateBitmap(w, h, 1, 1, IntPtr.Zero);
+        var info = new ICONINFO { fIcon = true, hbmMask = mask, hbmColor = dib };
+        var icon = CreateIconIndirect(ref info);
+        DeleteObject(dib);
+        DeleteObject(mask);
+        return icon != IntPtr.Zero ? icon : src.GetHicon();
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct BITMAPINFOHEADER
+    {
+        public int biSize, biWidth, biHeight;
+        public short biPlanes, biBitCount;
+        public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ICONINFO
+    {
+        [MarshalAs(UnmanagedType.Bool)] public bool fIcon;
+        public int xHotspot, yHotspot;
+        public IntPtr hbmMask, hbmColor;
+    }
+
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")] private static extern IntPtr CreateIconIndirect(ref ICONINFO info);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER header, uint usage, out IntPtr bits, IntPtr section, uint offset);
+    [DllImport("gdi32.dll")] private static extern IntPtr CreateBitmap(int width, int height, uint planes, uint bitCount, IntPtr bits);
+    [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
 
     [ComImport, Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface ITaskbarList3

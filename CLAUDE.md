@@ -196,8 +196,10 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   cramped). Edge's profile badge (work briefcase) is part of the button icon, not an overlay – no conflict. No
   overlay for a blank tab (address bar empty, about:blank, edge://newtab – same UIA walk) and never for windows
   without TabItems (app windows, installed sites – overlay removed, window ignored). Measured with real use (A/B,
-  feature off/on): ~80 ms CPU per minute, ~5 MB private. Off/Exit clears the overlays. The faint edge still visible
-  around the badge is drawn by the taskbar itself around overlays (it stayed after our own outline was removed).
+  feature off/on): ~80 ms CPU per minute, ~5 MB private. Off/Exit clears the overlays. The HICON is built from
+  the exact pixels (`ToIcon`: 32-bit top-down DIB + empty mask, CreateIconIndirect) – `Bitmap.GetHicon` and
+  GetHbitmap blend semi-transparent pixels against black and left a grey fringe at the tile's rounded corners, which
+  looked like a taskbar-drawn outline (verified side by side on a test window: fringe gone with the exact pixels).
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a
