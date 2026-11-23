@@ -21,8 +21,8 @@ namespace AlwaysOnTop;
 //     when it is covered; not when minimized - the last overlay stays), and the first "ink" columns after the tab's
 //     edge give the icon; it is cut as a 16 DIP square (the overlay's own size) and the tab background is turned into
 //     transparency.
-//   * The favicon sits on a rounded tile in the tab's own background colour (what the site designed it for) with a
-//     thin outline, so it stays visible on light and dark taskbars.
+//   * The favicon sits on a rounded tile in the tab's own background colour (what the site designed it for), so it
+//     stays visible on light and dark taskbars (Windows draws a faint edge around overlays; no outline of our own).
 //   * Blank tab (empty address bar - new tab page -, about:blank, edge://newtab): no overlay.
 //   * Only windows with a tab strip: app windows and installed sites manage their own icon - a tracked window without
 //     tabs gets its overlay removed and is ignored from then on.
@@ -315,8 +315,8 @@ internal sealed class FaviconOverlay : IDisposable
         return Plate(cut, bg);
     }
 
-    // Rounded tile in the tab's background colour with a thin outline (dark on a light tile, light on a dark one); the
-    // favicon is drawn inside with a small inset.
+    // Rounded tile in the tab's background colour (no outline - Windows draws a faint edge around overlays itself; an
+    // outline made the icon look cramped); the favicon is drawn inside with a small inset.
     private static Bitmap Plate(Bitmap icon, int bg)
     {
         var size = icon.Width;
@@ -326,7 +326,6 @@ internal sealed class FaviconOverlay : IDisposable
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         int r = (bg >> 16) & 255, gr = (bg >> 8) & 255, b = bg & 255;
-        var light = 0.299 * r + 0.587 * gr + 0.114 * b > 140;
         var radius = size / 4f;
         var box = new RectangleF(0.5f, 0.5f, size - 1f, size - 1f);
         using var path = new GraphicsPath();
@@ -336,7 +335,6 @@ internal sealed class FaviconOverlay : IDisposable
         path.AddArc(box.X, box.Bottom - 2 * radius, 2 * radius, 2 * radius, 90, 90);
         path.CloseFigure();
         using (var fill = new SolidBrush(Color.FromArgb(255, r, gr, b))) g.FillPath(fill, path);
-        using (var pen = new Pen(light ? Color.FromArgb(34, 0, 0, 0) : Color.FromArgb(48, 255, 255, 255), 1f)) g.DrawPath(pen, path);
         var inset = Math.Max(2, size / 8);
         g.DrawImage(icon, new Rectangle(inset, inset, size - 2 * inset, size - 2 * inset));
         return tile;

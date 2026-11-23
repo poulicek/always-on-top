@@ -192,7 +192,7 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   not minimized), favicon box = the close button mirrored (same size/height, same distance from the tab's left edge
   as the close button from its right edge); fallback ink scan. Tab background → transparency (exact most common
   colour, alpha from distance with a dead zone – a rounded background colour left a grey square), then drawn inset on
-  a rounded tile in the tab's background colour with a very light outline (`Plate`; a darker outline looked
+  a rounded tile in the tab's background colour without outline (`Plate`; an outline looked
   cramped). Edge's profile badge (work briefcase) is part of the button icon, not an overlay – no conflict. No
   overlay for a blank tab (address bar empty, about:blank, edge://newtab – same UIA walk) and never for windows
   without TabItems (app windows, installed sites – overlay removed, window ignored). Measured with real use (A/B,
