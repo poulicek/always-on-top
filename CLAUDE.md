@@ -203,7 +203,7 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   the exact pixels (`ToIcon`: 32-bit top-down DIB + empty mask, CreateIconIndirect) – `Bitmap.GetHicon` and
   GetHbitmap blend semi-transparent pixels against black and left a grey fringe at the tile's rounded corners, which
   looked like a taskbar-drawn outline (verified side by side on a test window: fringe gone with the exact pixels).
-- **Teams window badges** (`TeamsBadges`, `Settings.TeamsBadges`, default on, merged into main
+- **Teams window badges** (`PopoutBadges`, was TeamsBadges; `Settings.TeamsBadges`, default on, merged into main
   2026-11-24): new Teams' extra windows get a badge overlay – calendar (E787) on meeting windows incl.
   the compact meeting view, chat bubble (E8BD) on popped-out chats, white glyph on a Teams-purple rounded tile; the
   main window is never touched. Teams windows: class `TeamsWebView`, process `ms-teams`, taskbar button (visible,
@@ -221,6 +221,13 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   Teams window exposes no UIA content and stays unclassified (no badge) until activated.
   Off/Exit clears the badges (presence returns when Teams next sets it). Shares `ToIcon` / `CreateTaskbar` /
   `ITaskbarList3` with FaviconOverlay.
+- **EXPERIMENT: Outlook pop-out badges** (in `PopoutBadges`, same setting, branch `experiment/outlook-badges`): new
+  Outlook (class `Outlook Host`, process `olk`) – envelope (E715) on a popped-out message, pencil (E70F) on a compose
+  window, blue tile (#0F6CBD); main window untouched. UIA (probed on the user's windows, read-only): main has the
+  fixed container id `exfc_main` (pop-outs `exfc_<guid>`, and a `<id>_popout-tabpanel` pane); compose has an Edit
+  `MSG_<id>_SUBJECT`; a message window a Text `CONV_<id>_SUBJECT` / Group `MSG_<id>_SUBJECT` (the main window's
+  reading pane has them too – main is tested first). A minimized Outlook window exposes only ~3 UIA elements →
+  unclassified until activated. Same triggers and re-apply burst as Teams; window numbers skip Outlook windows too.
 - **EXPERIMENT: window numbers** (`WindowNumbers`, `Settings.WindowNumbers`, default on, branch
   `experiment/window-numbers`): an app with 2+ taskbar windows gets number badges 1, 2, 3 … (white bold Segoe UI on a
   Windows-accent tile, `TeamsBadges.Draw`). App = `TaskbarSplitter.GroupKey` (own AppUserModelID, else image path);

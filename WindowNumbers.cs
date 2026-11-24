@@ -8,7 +8,7 @@ namespace AlwaysOnTop;
 //   * Same app = TaskbarSplitter's group key (the window's own AppUserModelID, else the process image path); while the
 //     splitter is on, its remembered key is used (a separated window carries our id instead).
 //   * Left out - they show an overlay of their own: Edge browser windows while FaviconOverlay is on (tab icon) and every
-//     Teams window (presence / TeamsBadges). An overlay set by any other app cannot be read and would be replaced.
+//     Teams / Outlook window (presence, PopoutBadges). An overlay set by any other app cannot be read and would be replaced.
 //   * Numbers: the lowest free number of the app when a window first appears; a window keeps its number while it
 //     lives. At start the window with the app's own identity (the pinned icon, leftmost) gets 1, then taskbar order
 //     (z-order, the order the splitter separated them in). The badges show only while the app has 2+ windows.
@@ -123,7 +123,7 @@ internal sealed class WindowNumbers : IDisposable
     private string? Add(IntPtr hwnd)
     {
         if (_windows.ContainsKey(hwnd) || !TaskbarSplitter.IsTaskbarWindow(hwnd)) return null;
-        if (TeamsBadges.IsTeamsWindow(hwnd) || _hasOverlay(hwnd)) return null;
+        if (PopoutBadges.IsTarget(hwnd) || _hasOverlay(hwnd)) return null;
         var key = _splitter.KeyOf(hwnd) ?? TaskbarSplitter.GroupKey(hwnd);
         if (key == null) return null;
         var used = _windows.Where(p => p.Value.Key == key && IsWindow(p.Key)).Select(p => p.Value.Number).ToHashSet();
@@ -176,7 +176,7 @@ internal sealed class WindowNumbers : IDisposable
     {
         if (_icons.TryGetValue(number, out var icon)) return icon;
         var text = number <= 99 ? number.ToString() : "+";
-        using var bmp = TeamsBadges.Draw(text, Theme.TrayIconSize(), Theme.Accent(), "Segoe UI", text.Length > 1 ? 0.55f : 0.72f, FontStyle.Bold);
+        using var bmp = PopoutBadges.Draw(text, Theme.TrayIconSize(), Theme.Accent(), "Segoe UI", text.Length > 1 ? 0.55f : 0.72f, FontStyle.Bold);
         icon = FaviconOverlay.ToIcon(bmp);
         _icons[number] = icon;
         return icon;

@@ -50,7 +50,8 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   open. Edge windows with a tab icon and Teams windows keep their own badges. Can be switched off in the tray menu.
 - **Teams window badges** (on by default): taskbar buttons of Microsoft Teams meeting windows show a
   calendar badge and popped-out chats a chat bubble, so they are easy to tell apart from the main window, which keeps
-  its presence status. Can be switched off in the tray menu.
+  its presence status. New Outlook (experimental): a popped-out message shows an envelope, a compose window a pencil;
+  the main window is left as it is. Can be switched off in the tray menu.
 - **Tray icon**: a pin from the Windows icon font, white on a dark taskbar and black on a light one – an outline when
   nothing is pinned, filled while at least one window is pinned.
 - **Tray menu** (left or right click, native Windows menu, follows light/dark mode): the pinned windows (click one to

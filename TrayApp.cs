@@ -17,7 +17,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly EdgeAppMode _edgeApp;
     private readonly CornerShrinker _shrinker;
     private readonly FaviconOverlay _favicon;
-    private readonly TeamsBadges _teams;
+    private readonly PopoutBadges _teams;
     private readonly WindowNumbers _numbers;
     private Icon? _trayIcon;
     private string? _trayKey;
@@ -47,7 +47,7 @@ internal sealed class TrayApp : ApplicationContext
         _menuHook.OpenAsAppRequested += _edgeApp.OpenAsApp;
         _favicon = new FaviconOverlay(_host, _settings.FaviconOverlay);
         _menuHook.Foreground += _favicon.OnForeground;
-        _teams = new TeamsBadges(_host, _settings.TeamsBadges);
+        _teams = new PopoutBadges(_host, _settings.TeamsBadges);
         _menuHook.Foreground += _teams.OnForeground;
         _numbers = new WindowNumbers(_host, _splitter, h => _settings.FaviconOverlay && EdgeAppMode.IsBrowserWindow(h), _settings.WindowNumbers);
         _snapper.DragEnded += OnDragEnded;
@@ -124,7 +124,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Add("Shrink corner-pinned windows to a compact size", ToggleShrink, isChecked: _settings.CompactCornerPins, enabled: cornerOn);
         menu.Add("Show corner-pinned Edge tabs as compact app windows", ToggleEdgeApp, isChecked: _settings.EdgeAppWindows, enabled: cornerOn);
         menu.Add("Show the current tab's icon on Edge taskbar buttons", ToggleFavicon, isChecked: _settings.FaviconOverlay);
-        menu.Add("Mark meeting and chat windows on Teams taskbar buttons", ToggleTeams, isChecked: _settings.TeamsBadges);
+        menu.Add("Mark Teams and Outlook pop-out windows on the taskbar", ToggleTeams, isChecked: _settings.TeamsBadges);
         menu.Add("Number the taskbar buttons of apps with several windows", ToggleNumbers, isChecked: _settings.WindowNumbers);
         menu.Add("Start with Windows", ToggleAutostart, isChecked: _settings.AutoStart);
         menu.AddSeparator();

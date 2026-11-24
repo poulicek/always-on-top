@@ -8,7 +8,13 @@ using static AlwaysOnTop.Native;
 
 namespace AlwaysOnTop;
 
-// Settings.TeamsBadges (default on): the taskbar buttons of new Teams' extra windows show what they are -
+// Settings.TeamsBadges (default on; new Outlook added as an EXPERIMENT): the taskbar buttons of the extra windows of
+// new Outlook and new Teams show what they are, the main windows stay untouched.
+// Outlook (class "Outlook Host", process olk): envelope on a popped-out message, pencil on a compose window (new mail,
+// pop-out reply). UIA: main = the fixed "exfc_main" container (pop-outs have "exfc_<guid>"); compose = an Edit whose
+// automation id ends in "_SUBJECT" (MSG_<id>_SUBJECT, the subject box); message = a Text/Group "..._SUBJECT"
+// (CONV_<id>_SUBJECT, the shown subject). Blue tile (Outlook brand colour).
+// Teams: the taskbar buttons of new Teams' extra windows show what they are -
 // a calendar badge on meeting windows (incl. the compact meeting view), a chat bubble on popped-out chats. The main
 // window keeps its button untouched (Teams' own presence overlay stays there). Teams sets its presence overlay on every
 // window it owns; our badge replaces it on the extra windows (ITaskbarList3.SetOverlayIcon, cross-process, nothing injected).
@@ -22,7 +28,7 @@ namespace AlwaysOnTop;
 //     one of them gains or loses the focus, so then (and on a title change) all badges are re-applied at 0.15, 0.6,
 //     1.5 and 3 s.
 // Off / Exit removes the badges (the presence overlay comes back the next time Teams sets it).
-internal sealed class TeamsBadges : IDisposable
+internal sealed class PopoutBadges : IDisposable
 {
     private const int HSHELL_WINDOWCREATED = 1, HSHELL_WINDOWDESTROYED = 2, HSHELL_WINDOWACTIVATED = 4, HSHELL_REDRAW = 6,
         HSHELL_RUDEAPPACTIVATED = 0x8004;
@@ -33,7 +39,9 @@ internal sealed class TeamsBadges : IDisposable
         { "14d6962d-6eeb-4f48-8890-de55454bb136", "3b64df9d-7e97-4d9c-ac5c-2e0a5d8e6f40", "ef56c0de-36fc-4ef8-b417-3d82ba9d073c" };
     private static readonly string[] MeetingIds = { "hangup-button", "prejoin-join-button" };
 
-    private enum Kind { Unknown, Main, Meeting, Chat }
+    private enum Kind { Unknown, Main, Meeting, Chat, Mail, Compose }
+
+    private static bool Badged(Kind kind) => kind is Kind.Meeting or Kind.Chat or Kind.Mail or Kind.Compose;
 
     private sealed class State
     {
@@ -52,7 +60,7 @@ internal sealed class TeamsBadges : IDisposable
     private int _burst;
     private bool _enabled;
 
-    public TeamsBadges(HostForm ui, bool enabled)
+    public PopoutBadges(HostForm ui, bool enabled)
     {
         _ui = ui;
         _ui.ShellMessage += OnShellMessage;
@@ -69,7 +77,7 @@ internal sealed class TeamsBadges : IDisposable
             if (value)
             {
                 _ui.AddShellHook();
-                EnumWindows((h, _) => { if (IsTeamsWindow(h)) Track(h); return true; }, IntPtr.Zero);
+                EnumWindows((h, _) => { if (IsTarget(h)) Track(h); return true; }, IntPtr.Zero);
             }
             else
             {
@@ -122,7 +130,7 @@ internal sealed class TeamsBadges : IDisposable
     private void ApplyAll()
     {
         foreach (var (hwnd, state) in _windows.ToArray())
-            if (state.Kind is Kind.Meeting or Kind.Chat && IsWindow(hwnd)) Apply(hwnd, state);
+            if (Badged(state.Kind) && IsWindow(hwnd)) Apply(hwnd, state);
     }
 
     // Unknown Teams windows get classified, known extra windows get their badge again. A title change may mean a new
@@ -132,10 +140,10 @@ internal sealed class TeamsBadges : IDisposable
         if (!_enabled || hwnd == IntPtr.Zero) return;
         if (!_windows.TryGetValue(hwnd, out var state))
         {
-            if (IsTeamsWindow(hwnd)) Track(hwnd);
+            if (IsTarget(hwnd)) Track(hwnd);
             return;
         }
-        if (state.Kind is Kind.Meeting or Kind.Chat) Apply(hwnd, state);
+        if (Badged(state.Kind)) Apply(hwnd, state);
         if (state.Kind == Kind.Unknown || reclassify && state.Kind != Kind.Main) Later(hwnd, state, ++state.Generation, 400, 0);
         if (reclassify) Burst();
     }
@@ -175,7 +183,7 @@ internal sealed class TeamsBadges : IDisposable
                     Later(hwnd, state, generation, Math.Min(3000, 1000 * (attempt + 1)), attempt + 1);
                 return;
             }
-            if (kind != state.Kind) Log.Write($"teams badges: '{Short(WindowTitle(hwnd))}' is {kind}");
+            if (kind != state.Kind) Log.Write($"pop-out badges: '{Short(WindowTitle(hwnd))}' is {kind}");
             state.Kind = kind;
             Apply(hwnd, state);
         }));
@@ -191,9 +199,9 @@ internal sealed class TeamsBadges : IDisposable
             state.Badged = false;
             return;
         }
-        if (state.Kind is not (Kind.Meeting or Kind.Chat)) return;
-        var hr = _taskbar.SetOverlayIcon(hwnd, Icon(state.Kind), state.Kind == Kind.Meeting ? "Meeting" : "Chat");
-        if (hr != 0) Log.Write($"teams badges: SetOverlayIcon failed 0x{hr:X8}");
+        if (!Badged(state.Kind)) return;
+        var hr = _taskbar.SetOverlayIcon(hwnd, Icon(state.Kind), state.Kind.ToString());
+        if (hr != 0) Log.Write($"pop-out badges: SetOverlayIcon failed 0x{hr:X8}");
         state.Badged = hr == 0;
     }
 
@@ -220,26 +228,31 @@ internal sealed class TeamsBadges : IDisposable
 
     // ---- windows ----
 
-    internal static bool IsTeamsWindow(IntPtr hwnd)
+    // A window of new Teams or new Outlook with a taskbar button.
+    internal static bool IsTarget(IntPtr hwnd) => AppOf(hwnd) != null;
+
+    private static string? AppOf(IntPtr hwnd)
     {
-        if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return false;
-        if ((GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64() & WS_EX_TOOLWINDOW) != 0) return false;
+        if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return null;
+        if ((GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64() & WS_EX_TOOLWINDOW) != 0) return null;
         var cls = new StringBuilder(32);
         GetClassName(hwnd, cls, cls.Capacity);
-        if (cls.ToString() != "TeamsWebView") return false;
+        var (app, exe) = cls.ToString() switch { "TeamsWebView" => ("teams", "ms-teams"), "Outlook Host" => ("outlook", "olk"), _ => ((string?)null, "") };
+        if (app == null) return null;
         GetWindowThreadProcessId(hwnd, out var pid);
         try
         {
             using var process = System.Diagnostics.Process.GetProcessById((int)pid);
-            return string.Equals(process.ProcessName, "ms-teams", StringComparison.OrdinalIgnoreCase);
+            return string.Equals(process.ProcessName, exe, StringComparison.OrdinalIgnoreCase) ? app : null;
         }
-        catch { return false; }
+        catch { return null; }
     }
 
     // Thread pool. UIA FindFirst by automation id runs in the provider (~60 ms on a Teams window).
     private static Kind Detect(IntPtr hwnd)
     {
         var root = AutomationElement.FromHandle(hwnd);
+        if (AppOf(hwnd) == "outlook") return DetectOutlook(root);
         if (root.FindFirst(TreeScope.Descendants, AnyId(MeetingIds)) != null) return Kind.Meeting;
         if (root.FindFirst(TreeScope.Descendants, AnyId(AppBarIds)) != null) return Kind.Main;
         var groups = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group));
@@ -248,15 +261,41 @@ internal sealed class TeamsBadges : IDisposable
         return Kind.Unknown;
     }
 
+    private static Kind DetectOutlook(AutomationElement root)
+    {
+        if (root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.AutomationIdProperty, "exfc_main")) != null) return Kind.Main;
+        var subjects = root.FindAll(TreeScope.Descendants, new OrCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group)));
+        var mail = false;
+        foreach (AutomationElement el in subjects)
+        {
+            if (!el.Current.AutomationId.EndsWith("_SUBJECT", StringComparison.Ordinal)) continue;
+            if (el.Current.ControlType == ControlType.Edit) return Kind.Compose;
+            mail = true;
+        }
+        return mail ? Kind.Mail : Kind.Unknown;
+    }
+
     private static Condition AnyId(string[] ids) =>
         new OrCondition(ids.Select(id => (Condition)new PropertyCondition(AutomationElement.AutomationIdProperty, id)).ToArray());
 
     // ---- badges ----
 
+    private static readonly Color TeamsPurple = Color.FromArgb(0x5B, 0x5F, 0xC7), OutlookBlue = Color.FromArgb(0x0F, 0x6C, 0xBD);
+
     private IntPtr Icon(Kind kind)
     {
         if (_icons.TryGetValue(kind, out var icon)) return icon;
-        using var bmp = Draw(kind == Kind.Meeting ? "" : "", Theme.TrayIconSize(), Color.FromArgb(0x5B, 0x5F, 0xC7));
+        var (glyph, tile) = kind switch
+        {
+            Kind.Meeting => ("", TeamsPurple),
+            Kind.Chat => ("", TeamsPurple),
+            Kind.Mail => ("", OutlookBlue),
+            _ => ("", OutlookBlue),
+        };
+        using var bmp = Draw(glyph, Theme.TrayIconSize(), tile);
         icon = FaviconOverlay.ToIcon(bmp);
         _icons[kind] = icon;
         return icon;
