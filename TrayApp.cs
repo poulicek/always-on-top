@@ -17,6 +17,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly EdgeAppMode _edgeApp;
     private readonly CornerShrinker _shrinker;
     private readonly FaviconOverlay _favicon;
+    private readonly TeamsBadges _teams;
     private Icon? _trayIcon;
     private string? _trayKey;
     private bool _exiting;
@@ -45,6 +46,8 @@ internal sealed class TrayApp : ApplicationContext
         _menuHook.OpenAsAppRequested += _edgeApp.OpenAsApp;
         _favicon = new FaviconOverlay(_host, _settings.FaviconOverlay);
         _menuHook.Foreground += _favicon.OnForeground;
+        _teams = new TeamsBadges(_host, _settings.TeamsBadges);
+        _menuHook.Foreground += _teams.OnForeground;
         _snapper.DragEnded += OnDragEnded;
         _snapper.CornerChanged += (hwnd, inCorner) => { if (_settings.AutoPinCorner) _pinner.CornerPreview(hwnd, inCorner); };
 
@@ -119,6 +122,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Add("Shrink corner-pinned windows to a compact size", ToggleShrink, isChecked: _settings.CompactCornerPins, enabled: cornerOn);
         menu.Add("Show corner-pinned Edge tabs as compact app windows", ToggleEdgeApp, isChecked: _settings.EdgeAppWindows, enabled: cornerOn);
         menu.Add("Show the current tab's icon on Edge taskbar buttons", ToggleFavicon, isChecked: _settings.FaviconOverlay);
+        menu.Add("Mark meeting and chat windows on Teams taskbar buttons", ToggleTeams, isChecked: _settings.TeamsBadges);
         menu.Add("Start with Windows", ToggleAutostart, isChecked: _settings.AutoStart);
         menu.AddSeparator();
         menu.Add("Install updates automatically", ToggleAutoUpdate, isChecked: _settings.AutoUpdate);
@@ -173,6 +177,13 @@ internal sealed class TrayApp : ApplicationContext
         _settings.FaviconOverlay = !_settings.FaviconOverlay;
         _settings.Save();
         _favicon.Enabled = _settings.FaviconOverlay;
+    }
+
+    private void ToggleTeams()
+    {
+        _settings.TeamsBadges = !_settings.TeamsBadges;
+        _settings.Save();
+        _teams.Enabled = _settings.TeamsBadges;
     }
 
     private void ToggleShrink()
@@ -288,6 +299,7 @@ internal sealed class TrayApp : ApplicationContext
         _splitter.Dispose();
         _updater.Dispose();
         _favicon.Dispose();                  // overlays removed
+        _teams.Dispose();                    // badges removed
         _shrinker.Dispose();                 // corner-pinned windows back to their original size
         _edgeApp.Dispose();                  // app windows closed, original Edge windows restored before unpinning
         _pinner.Dispose();

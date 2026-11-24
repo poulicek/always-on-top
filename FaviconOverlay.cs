@@ -396,7 +396,7 @@ internal sealed class FaviconOverlay : IDisposable
         return hash;
     }
 
-    private static ITaskbarList3? CreateTaskbar()
+    internal static ITaskbarList3? CreateTaskbar()
     {
         try
         {
@@ -411,7 +411,7 @@ internal sealed class FaviconOverlay : IDisposable
     // 32-bit icon from the exact pixels (straight alpha, as GDI+ holds them) in a top-down DIB section plus an empty
     // mask. Bitmap.GetHicon - and GetHbitmap + CreateIconIndirect - blend semi-transparent pixels against black, which
     // put a grey fringe around the tile's rounded corners (looked like an outline drawn by the taskbar; it was not).
-    private static IntPtr ToIcon(Bitmap src)
+    internal static IntPtr ToIcon(Bitmap src)
     {
         int w = src.Width, h = src.Height;
         var header = new BITMAPINFOHEADER { biSize = Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
@@ -443,14 +443,14 @@ internal sealed class FaviconOverlay : IDisposable
         public IntPtr hbmMask, hbmColor;
     }
 
-    [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")] internal static extern bool DestroyIcon(IntPtr icon);
     [DllImport("user32.dll")] private static extern IntPtr CreateIconIndirect(ref ICONINFO info);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER header, uint usage, out IntPtr bits, IntPtr section, uint offset);
     [DllImport("gdi32.dll")] private static extern IntPtr CreateBitmap(int width, int height, uint planes, uint bitCount, IntPtr bits);
     [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
 
     [ComImport, Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface ITaskbarList3
+    internal interface ITaskbarList3
     {
         void HrInit();
         void AddTab(IntPtr hwnd);

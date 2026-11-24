@@ -203,6 +203,20 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   the exact pixels (`ToIcon`: 32-bit top-down DIB + empty mask, CreateIconIndirect) – `Bitmap.GetHicon` and
   GetHbitmap blend semi-transparent pixels against black and left a grey fringe at the tile's rounded corners, which
   looked like a taskbar-drawn outline (verified side by side on a test window: fringe gone with the exact pixels).
+- **EXPERIMENT: Teams window badges** (`TeamsBadges`, `Settings.TeamsBadges`, default on, branch
+  `experiment/teams-badges`): new Teams' extra windows get a badge overlay – calendar (E787) on meeting windows incl.
+  the compact meeting view, chat bubble (E8BD) on popped-out chats, white glyph on a Teams-purple rounded tile; the
+  main window is never touched. Teams windows: class `TeamsWebView`, process `ms-teams`, taskbar button (visible,
+  unowned, no tool window). Teams sets its presence overlay per window (seen on main, meeting and chat windows, not on
+  the compact view) and uses no window icons (WM_GETICON 0) – our overlay simply replaces the presence one on the
+  extra windows. Kind via UIA (thread pool, language independent): meeting = AutomationId `hangup-button` (Leave) or
+  `prejoin-join-button` (guessed, not seen yet); main = app bar buttons whose AutomationIds are the built-in app ids
+  (Activity `14d6962d-…`, Chat `3b64df9d-…`, Calendar `ef56c0de-…`); chat = a Group `chat-header-<thread id>`; none
+  (loading) → retries 1, 2, 3 s … (max 8). A FindFirst by id takes ~60 ms on a Teams window. Overlay changes are not
+  observable (no shell-hook message, no explorer WinEvent – probed on a test window), so the badge is re-applied on
+  the window's activation (HSHELL_WINDOWACTIVATED / foreground) and title change (HSHELL_REDRAW) – no polling.
+  Off/Exit clears the badges (presence returns when Teams next sets it). Revert: tray item off, or drop the branch
+  (TeamsBadges.cs, the Settings/TrayApp lines, the `internal` helpers in FaviconOverlay).
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a
