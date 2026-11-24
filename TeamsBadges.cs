@@ -18,8 +18,9 @@ namespace AlwaysOnTop;
 //     Activity / Chat / Calendar apps; chat = a "chat-header-<thread>" group. Nothing found yet (still loading) ->
 //     retried 1, 2, 3, 3 ... s, for at most ~20 s, and again on the next title change or activation.
 //   * Triggers, no polling: HSHELL_WINDOWCREATED / HSHELL_REDRAW (title change) / activation from the shell hook, plus
-//     foreground changes. Teams cannot be observed re-setting its overlay, so the badge is re-applied whenever one of
-//     its windows is activated or retitled.
+//     foreground changes. Teams cannot be observed re-setting its overlay; it does so on all its windows shortly after
+//     one of them gains or loses the focus, so then (and on a title change) all badges are re-applied at 0.15, 0.6,
+//     1.5 and 3 s.
 // Off / Exit removes the badges (the presence overlay comes back the next time Teams sets it).
 internal sealed class TeamsBadges : IDisposable
 {
@@ -45,7 +46,10 @@ internal sealed class TeamsBadges : IDisposable
     private readonly HostForm _ui;
     private readonly Dictionary<IntPtr, State> _windows = new();
     private readonly Dictionary<Kind, IntPtr> _icons = new();
+    private static readonly int[] BurstDelays = { 150, 600, 1500, 3000 };
     private FaviconOverlay.ITaskbarList3? _taskbar;
+    private IntPtr _lastForeground;
+    private int _burst;
     private bool _enabled;
 
     public TeamsBadges(HostForm ui, bool enabled)
@@ -75,7 +79,7 @@ internal sealed class TeamsBadges : IDisposable
         }
     }
 
-    public void OnForeground(IntPtr hwnd) => Touch(hwnd);
+    public void OnForeground(IntPtr hwnd) => Activated(hwnd);
 
     private void OnShellMessage(int code, IntPtr hwnd)
     {
@@ -83,14 +87,47 @@ internal sealed class TeamsBadges : IDisposable
         switch (code)
         {
             case HSHELL_WINDOWDESTROYED: _windows.Remove(hwnd); break;
-            case HSHELL_WINDOWCREATED or HSHELL_REDRAW or HSHELL_WINDOWACTIVATED or HSHELL_RUDEAPPACTIVATED: Touch(hwnd); break;
+            case HSHELL_WINDOWCREATED or HSHELL_REDRAW: Touch(hwnd, reclassify: true); break;
+            case HSHELL_WINDOWACTIVATED or HSHELL_RUDEAPPACTIVATED: Activated(hwnd); break;
         }
     }
 
-    // Something happened to a window: unknown Teams windows get classified, known extra windows get their badge again
-    // (Teams may have replaced it with its presence overlay meanwhile). A title change may mean a new kind (pre-join
-    // lobby -> meeting, chat -> call), so non-main windows are classified again then.
-    private void Touch(IntPtr hwnd)
+    // Teams re-sets its presence overlay on ALL its windows a moment after one of them gains or loses the focus (seen:
+    // badges replaced right after activating a Teams window, our immediate re-apply lost the race). So a focus change
+    // involving a Teams window re-applies every badge a few times over the next seconds.
+    private void Activated(IntPtr hwnd)
+    {
+        if (!_enabled) return;
+        var involved = _windows.ContainsKey(hwnd) || _windows.ContainsKey(_lastForeground);
+        _lastForeground = hwnd;
+        Touch(hwnd, reclassify: false);
+        if (involved || _windows.ContainsKey(hwnd)) Burst();
+    }
+
+    private void Burst()
+    {
+        var generation = ++_burst;
+        foreach (var delay in BurstDelays)
+        {
+            var timer = new System.Windows.Forms.Timer { Interval = delay };
+            timer.Tick += (_, _) =>
+            {
+                timer.Dispose();
+                if (_enabled && _burst == generation) ApplyAll();
+            };
+            timer.Start();
+        }
+    }
+
+    private void ApplyAll()
+    {
+        foreach (var (hwnd, state) in _windows.ToArray())
+            if (state.Kind is Kind.Meeting or Kind.Chat && IsWindow(hwnd)) Apply(hwnd, state);
+    }
+
+    // Unknown Teams windows get classified, known extra windows get their badge again. A title change may mean a new
+    // kind (pre-join lobby -> meeting, chat -> call), so non-main windows are classified again then.
+    private void Touch(IntPtr hwnd, bool reclassify)
     {
         if (!_enabled || hwnd == IntPtr.Zero) return;
         if (!_windows.TryGetValue(hwnd, out var state))
@@ -99,7 +136,8 @@ internal sealed class TeamsBadges : IDisposable
             return;
         }
         if (state.Kind is Kind.Meeting or Kind.Chat) Apply(hwnd, state);
-        if (state.Kind != Kind.Main) Later(hwnd, state, ++state.Generation, 400, 0);
+        if (state.Kind == Kind.Unknown || reclassify && state.Kind != Kind.Main) Later(hwnd, state, ++state.Generation, 400, 0);
+        if (reclassify) Burst();
     }
 
     private void Track(IntPtr hwnd)

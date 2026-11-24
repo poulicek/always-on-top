@@ -213,8 +213,11 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   `prejoin-join-button` (guessed, not seen yet); main = app bar buttons whose AutomationIds are the built-in app ids
   (Activity `14d6962d-…`, Chat `3b64df9d-…`, Calendar `ef56c0de-…`); chat = a Group `chat-header-<thread id>`; none
   (loading) → retries 1, 2, 3 s … (max 8). A FindFirst by id takes ~60 ms on a Teams window. Overlay changes are not
-  observable (no shell-hook message, no explorer WinEvent – probed on a test window), so the badge is re-applied on
-  the window's activation (HSHELL_WINDOWACTIVATED / foreground) and title change (HSHELL_REDRAW) – no polling.
+  observable (no shell-hook message, no explorer WinEvent – probed on a test window). Teams re-sets the presence
+  overlay on ALL its windows shortly after one of them gains or loses the focus (user saw the badges vanish on
+  activation; an immediate re-apply lost the race), so a focus change involving a Teams window
+  (HSHELL_WINDOWACTIVATED / foreground, previous or new window) and a title change (HSHELL_REDRAW) re-apply every
+  badge at 0.15, 0.6, 1.5 and 3 s (one burst at a time) – no polling otherwise.
   Off/Exit clears the badges (presence returns when Teams next sets it). Revert: tray item off, or drop the branch
   (TeamsBadges.cs, the Settings/TrayApp lines, the `internal` helpers in FaviconOverlay).
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
