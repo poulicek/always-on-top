@@ -24,7 +24,6 @@ internal sealed class TaskbarSplitter : IDisposable
     private const string IdPrefix = "AlwaysOnTop.Separate.";
 
     private readonly HostForm _host;
-    private readonly uint _ownPid = (uint)Environment.ProcessId;
     private readonly Dictionary<IntPtr, string> _keys = new();       // taskbar windows seen → group key
     private readonly HashSet<IntPtr> _separated = new();            // windows that got our id
     private bool _enabled;
@@ -97,19 +96,24 @@ internal sealed class TaskbarSplitter : IDisposable
     }
 
     // The windows the taskbar lists: visible, unowned (or WS_EX_APPWINDOW), not tool windows.
-    private bool IsTaskbarWindow(IntPtr hwnd)
+    internal static bool IsTaskbarWindow(IntPtr hwnd)
     {
         if (!IsWindow(hwnd) || !IsWindowVisible(hwnd)) return false;
         var ex = GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64();
         if ((ex & WS_EX_TOOLWINDOW) != 0) return false;
         if (GetWindow(hwnd, GW_OWNER) != IntPtr.Zero && (ex & WS_EX_APPWINDOW) == 0) return false;
         GetWindowThreadProcessId(hwnd, out var pid);
-        if (pid == _ownPid) return false;
+        if (pid == Environment.ProcessId) return false;
         return ClassName(hwnd) is not ("ApplicationFrameWindow" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
             or "Progman" or "WorkerW" or "Windows.UI.Core.CoreWindow");
     }
 
-    private static string? GroupKey(IntPtr hwnd)
+    // The app a window belongs to as this class grouped it (a separated window's own id no longer tells).
+    public string? KeyOf(IntPtr hwnd) => _enabled ? _keys.GetValueOrDefault(hwnd) : null;
+
+    public bool IsSeparated(IntPtr hwnd) => _separated.Contains(hwnd);
+
+    internal static string? GroupKey(IntPtr hwnd)
     {
         var id = GetAppId(hwnd);
         if (!string.IsNullOrEmpty(id)) return id.StartsWith(IdPrefix) ? null : "id:" + id;

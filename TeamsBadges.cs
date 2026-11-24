@@ -220,7 +220,7 @@ internal sealed class TeamsBadges : IDisposable
 
     // ---- windows ----
 
-    private static bool IsTeamsWindow(IntPtr hwnd)
+    internal static bool IsTeamsWindow(IntPtr hwnd)
     {
         if (!IsWindowVisible(hwnd) || GetWindow(hwnd, GW_OWNER) != IntPtr.Zero) return false;
         if ((GetWindowLongPtr(hwnd, GWL_EXSTYLE).ToInt64() & WS_EX_TOOLWINDOW) != 0) return false;
@@ -256,7 +256,7 @@ internal sealed class TeamsBadges : IDisposable
     private IntPtr Icon(Kind kind)
     {
         if (_icons.TryGetValue(kind, out var icon)) return icon;
-        using var bmp = Draw(kind == Kind.Meeting ? "" : "", Theme.TrayIconSize());
+        using var bmp = Draw(kind == Kind.Meeting ? "" : "", Theme.TrayIconSize(), Color.FromArgb(0x5B, 0x5F, 0xC7));
         icon = FaviconOverlay.ToIcon(bmp);
         _icons[kind] = icon;
         return icon;
@@ -270,8 +270,8 @@ internal sealed class TeamsBadges : IDisposable
         return fonts.Families.Any(f => f.Name == family);
     }
 
-    // White glyph on a rounded tile in Teams' brand purple (same tile shape as the favicon badges).
-    private static Bitmap Draw(string glyph, int size)
+    // White glyph (icon font by default) on a rounded tile (same shape as the favicon badges); also used by WindowNumbers.
+    internal static Bitmap Draw(string glyph, int size, Color tile, string? fontName = null, float em = 0.68f, FontStyle style = FontStyle.Regular)
     {
         var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
@@ -286,10 +286,10 @@ internal sealed class TeamsBadges : IDisposable
             path.AddArc(box.Right - 2 * radius, box.Bottom - 2 * radius, 2 * radius, 2 * radius, 0, 90);
             path.AddArc(box.X, box.Bottom - 2 * radius, 2 * radius, 2 * radius, 90, 90);
             path.CloseFigure();
-            using var fill = new SolidBrush(Color.FromArgb(255, 0x5B, 0x5F, 0xC7));
+            using var fill = new SolidBrush(Color.FromArgb(255, tile));
             g.FillPath(fill, path);
         }
-        using var font = new Font(FontName, size * 0.68f, GraphicsUnit.Pixel);
+        using var font = new Font(fontName ?? FontName, size * em, style, GraphicsUnit.Pixel);
         using var format = new StringFormat(StringFormat.GenericTypographic)
         {
             Alignment = StringAlignment.Center,

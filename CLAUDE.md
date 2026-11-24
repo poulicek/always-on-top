@@ -221,6 +221,19 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   Teams window exposes no UIA content and stays unclassified (no badge) until activated.
   Off/Exit clears the badges (presence returns when Teams next sets it). Shares `ToIcon` / `CreateTaskbar` /
   `ITaskbarList3` with FaviconOverlay.
+- **EXPERIMENT: window numbers** (`WindowNumbers`, `Settings.WindowNumbers`, default on, branch
+  `experiment/window-numbers`): an app with 2+ taskbar windows gets number badges 1, 2, 3 … (white bold Segoe UI on a
+  Windows-accent tile, `TeamsBadges.Draw`). App = `TaskbarSplitter.GroupKey` (own AppUserModelID, else image path);
+  while the splitter is on its remembered key (`KeyOf`) – a separated window carries our id. Skipped because they
+  have an overlay of their own: Edge browser windows while FaviconOverlay is on, all Teams windows. Other apps'
+  overlays cannot be read and would be replaced (none seen so far). Number = lowest free number of the app when the
+  window appears, kept while it lives (closing #2 of 3 leaves 1 and 3; the next window gets 2). Start: the window with
+  the app's own identity first (`IsSeparated` false, sits on the pinned icon), then z-order (= the order the splitter
+  separated them in, i.e. taskbar order). Triggers: HSHELL_WINDOWCREATED (+0.5 s, an Edge title may not be set yet)
+  and DESTROYED; scans run 1 s after enabling / Refresh (an AppUserModelID change re-creates the button and would drop
+  an overlay set at once). Refresh after toggling the favicon feature or the splitter, and when accent / icon size
+  change (`ThemeChanged`, preference notifications are frequent). Verified with Character Map: 2 windows → 1 2,
+  third → 3, close #2 → 1 3, new → 2, down to one → no badge.
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a

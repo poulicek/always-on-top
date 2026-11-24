@@ -18,6 +18,7 @@ internal sealed class TrayApp : ApplicationContext
     private readonly CornerShrinker _shrinker;
     private readonly FaviconOverlay _favicon;
     private readonly TeamsBadges _teams;
+    private readonly WindowNumbers _numbers;
     private Icon? _trayIcon;
     private string? _trayKey;
     private bool _exiting;
@@ -48,6 +49,7 @@ internal sealed class TrayApp : ApplicationContext
         _menuHook.Foreground += _favicon.OnForeground;
         _teams = new TeamsBadges(_host, _settings.TeamsBadges);
         _menuHook.Foreground += _teams.OnForeground;
+        _numbers = new WindowNumbers(_host, _splitter, h => _settings.FaviconOverlay && EdgeAppMode.IsBrowserWindow(h), _settings.WindowNumbers);
         _snapper.DragEnded += OnDragEnded;
         _snapper.CornerChanged += (hwnd, inCorner) => { if (_settings.AutoPinCorner) _pinner.CornerPreview(hwnd, inCorner); };
 
@@ -123,6 +125,7 @@ internal sealed class TrayApp : ApplicationContext
         menu.Add("Show corner-pinned Edge tabs as compact app windows", ToggleEdgeApp, isChecked: _settings.EdgeAppWindows, enabled: cornerOn);
         menu.Add("Show the current tab's icon on Edge taskbar buttons", ToggleFavicon, isChecked: _settings.FaviconOverlay);
         menu.Add("Mark meeting and chat windows on Teams taskbar buttons", ToggleTeams, isChecked: _settings.TeamsBadges);
+        menu.Add("Number the taskbar buttons of apps with several windows", ToggleNumbers, isChecked: _settings.WindowNumbers);
         menu.Add("Start with Windows", ToggleAutostart, isChecked: _settings.AutoStart);
         menu.AddSeparator();
         menu.Add("Install updates automatically", ToggleAutoUpdate, isChecked: _settings.AutoUpdate);
@@ -177,6 +180,14 @@ internal sealed class TrayApp : ApplicationContext
         _settings.FaviconOverlay = !_settings.FaviconOverlay;
         _settings.Save();
         _favicon.Enabled = _settings.FaviconOverlay;
+        _numbers.Refresh();                                    // Edge windows numbered / left to the tab icon
+    }
+
+    private void ToggleNumbers()
+    {
+        _settings.WindowNumbers = !_settings.WindowNumbers;
+        _settings.Save();
+        _numbers.Enabled = _settings.WindowNumbers;
     }
 
     private void ToggleTeams()
@@ -205,6 +216,7 @@ internal sealed class TrayApp : ApplicationContext
         _settings.SeparateTaskbarButtons = !_settings.SeparateTaskbarButtons;
         _settings.Save();
         _splitter.Enabled = _settings.SeparateTaskbarButtons;
+        _numbers.Refresh();                                    // buttons were re-created
     }
 
     private void ToggleStick()
@@ -277,6 +289,7 @@ internal sealed class TrayApp : ApplicationContext
                 _trayKey = null;
                 UpdateTray();
                 _pinner.RefreshStyle();
+                _numbers.ThemeChanged();
             });
     }
 
@@ -296,6 +309,7 @@ internal sealed class TrayApp : ApplicationContext
         _menuHook.Dispose();
         _snapper.Dispose();
         _hover.Dispose();
+        _numbers.Dispose();                  // number badges removed
         _splitter.Dispose();
         _updater.Dispose();
         _favicon.Dispose();                  // overlays removed
