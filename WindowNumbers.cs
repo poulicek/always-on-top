@@ -1,3 +1,6 @@
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
 using static AlwaysOnTop.Native;
 
 namespace AlwaysOnTop;
@@ -12,6 +15,10 @@ namespace AlwaysOnTop;
 //   * Numbers: the lowest free number of the app when a window first appears; a window keeps its number while it
 //     lives. At start the window with the app's own identity (the pinned icon, leftmost) gets 1, then taskbar order
 //     (z-order, the order the splitter separated them in). The badges show only while the app has 2+ windows.
+//   * Tile colour = the dominant colour of the app's icon (window icon via WM_GETICON / class icon, else the exe's
+//     icon): the most common saturated hue (24 hue bins, weighted by saturation x value, with its neighbours),
+//     averaged; an icon without real colour gives a neutral grey, no icon at all the Windows accent. A light tile gets
+//     a dark digit. Computed once per app.
 //   * Triggers: HSHELL_WINDOWCREATED (evaluated 0.5 s later - an Edge window may not carry its title yet) and
 //     HSHELL_WINDOWDESTROYED from the shell hook - no polling. Ordinary apps never touch their overlay, so a badge is
 //     set once.
@@ -25,7 +32,8 @@ internal sealed class WindowNumbers : IDisposable
     private readonly Func<IntPtr, bool> _hasOverlay;
     private readonly Dictionary<IntPtr, (string Key, int Number)> _windows = new();
     private readonly Dictionary<IntPtr, int> _badged = new();          // window -> number shown
-    private readonly Dictionary<int, IntPtr> _icons = new();
+    private readonly Dictionary<(int, int), IntPtr> _icons = new();     // (number, tile argb) -> icon
+    private readonly Dictionary<string, Color> _colors = new();          // app -> tile colour
     private FaviconOverlay.ITaskbarList3? _taskbar;
     private bool _enabled;
     private string _look = "";                                        // accent | icon size the icons were drawn with
@@ -130,6 +138,12 @@ internal sealed class WindowNumbers : IDisposable
         var number = 1;
         while (used.Contains(number)) number++;
         _windows[hwnd] = (key, number);
+        if (!_colors.ContainsKey(key))
+        {
+            var color = IconColor(hwnd);
+            _colors[key] = color ?? Theme.Accent();
+            Log.Write($"window numbers: {Path.GetFileName(key)} tile {(color is { } c ? $"#{c.R:X2}{c.G:X2}{c.B:X2}" : "accent (no icon)")}");
+        }
         return key;
     }
 
@@ -140,12 +154,13 @@ internal sealed class WindowNumbers : IDisposable
         var members = _windows.Where(p => p.Value.Key == key).ToList();
         _taskbar ??= FaviconOverlay.CreateTaskbar();
         if (_taskbar == null) return;
+        var tile = _colors.GetValueOrDefault(key, Theme.Accent());
         foreach (var (hwnd, (_, number)) in members)
         {
             if (members.Count >= 2)
             {
                 if (_badged.TryGetValue(hwnd, out var shown) && shown == number) continue;
-                if (_taskbar.SetOverlayIcon(hwnd, Icon(number), $"Window {number}") == 0) _badged[hwnd] = number;
+                if (_taskbar.SetOverlayIcon(hwnd, Icon(number, tile), $"Window {number}") == 0) _badged[hwnd] = number;
             }
             else if (_badged.Remove(hwnd))
             {
@@ -162,6 +177,7 @@ internal sealed class WindowNumbers : IDisposable
         _windows.Clear();
         foreach (var icon in _icons.Values) FaviconOverlay.DestroyIcon(icon);
         _icons.Clear();
+        _colors.Clear();
     }
 
     public void Dispose()
@@ -171,14 +187,102 @@ internal sealed class WindowNumbers : IDisposable
         Clear();
     }
 
-    // White bold digits on a tile in the Windows accent colour.
-    private IntPtr Icon(int number)
+    // Bold digits on a tile in the app's colour: white, or near-black on a light tile.
+    private IntPtr Icon(int number, Color tile)
     {
-        if (_icons.TryGetValue(number, out var icon)) return icon;
+        if (_icons.TryGetValue((number, tile.ToArgb()), out var icon)) return icon;
         var text = number <= 99 ? number.ToString() : "+";
-        using var bmp = PopoutBadges.Draw(text, Theme.TrayIconSize(), Theme.Accent(), "Segoe UI", text.Length > 1 ? 0.55f : 0.72f, FontStyle.Bold);
+        var light = 0.2126 * tile.R + 0.7152 * tile.G + 0.0722 * tile.B > 165;
+        using var bmp = PopoutBadges.Draw(text, Theme.TrayIconSize(), tile, "Segoe UI", text.Length > 1 ? 0.55f : 0.72f, FontStyle.Bold,
+            light ? Color.FromArgb(27, 27, 27) : Color.White);
         icon = FaviconOverlay.ToIcon(bmp);
-        _icons[number] = icon;
+        _icons[(number, tile.ToArgb())] = icon;
         return icon;
     }
+
+    // ---- icon colour ----
+
+    private static Color? IconColor(IntPtr hwnd)
+    {
+        try
+        {
+            using var bmp = AppIcon(hwnd);
+            return bmp == null ? null : Dominant(bmp);
+        }
+        catch (Exception ex) { Log.Write("window numbers: icon colour failed: " + ex.Message); return null; }
+    }
+
+    // The window's own icon (WM_GETICON, class icon), else the exe's icon. Handles from the window are not ours.
+    private static Bitmap? AppIcon(IntPtr hwnd)
+    {
+        foreach (var kind in new[] { ICON_BIG, ICON_SMALL2, ICON_SMALL })
+            if (SendMessageTimeout(hwnd, WM_GETICON, (IntPtr)kind, IntPtr.Zero, SMTO_ABORTIFHUNG, 200, out var h) != IntPtr.Zero && h != IntPtr.Zero)
+                return System.Drawing.Icon.FromHandle(h).ToBitmap();
+        var cls = GetClassLongPtr(hwnd, GCLP_HICON);
+        if (cls != IntPtr.Zero) return System.Drawing.Icon.FromHandle(cls).ToBitmap();
+        var exe = ExePath(hwnd);
+        if (exe == null) return null;
+        using var icon = System.Drawing.Icon.ExtractAssociatedIcon(exe);
+        return icon?.ToBitmap();
+    }
+
+    internal static Color Dominant(Bitmap src)
+    {
+        using var bmp = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp)) g.DrawImage(src, 0, 0, src.Width, src.Height);
+        var data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        var px = new int[bmp.Width * bmp.Height];
+        Marshal.Copy(data.Scan0, px, 0, px.Length);
+        bmp.UnlockBits(data);
+
+        const int Bins = 24;
+        var weight = new double[Bins];
+        var sum = new double[Bins, 3];
+        int opaque = 0, colourful = 0;
+        foreach (var p in px)
+        {
+            if (((p >> 24) & 255) < 128) continue;
+            opaque++;
+            var c = Color.FromArgb(p);
+            float max = Math.Max(c.R, Math.Max(c.G, c.B)) / 255f, min = Math.Min(c.R, Math.Min(c.G, c.B)) / 255f;
+            var sat = max == 0 ? 0 : (max - min) / max;                    // HSV saturation, value = max
+            if (sat < 0.3f || max < 0.25f) continue;
+            colourful++;
+            var bin = (int)(c.GetHue() / 360f * Bins) % Bins;
+            var w = sat * max;
+            weight[bin] += w;
+            sum[bin, 0] += c.R * w; sum[bin, 1] += c.G * w; sum[bin, 2] += c.B * w;
+        }
+        if (opaque == 0 || colourful < opaque / 12) return Color.FromArgb(0x5A, 0x5A, 0x5A);   // monochrome icon
+        // The best bin together with its neighbours (a hue on a bin edge must not split).
+        var best = Enumerable.Range(0, Bins).MaxBy(i => weight[i] + 0.5 * (weight[(i + 1) % Bins] + weight[(i + Bins - 1) % Bins]));
+        double tw = 0, r = 0, gr = 0, b = 0;
+        foreach (var i in new[] { (best + Bins - 1) % Bins, best, (best + 1) % Bins })
+        {
+            tw += weight[i]; r += sum[i, 0]; gr += sum[i, 1]; b += sum[i, 2];
+        }
+        return Color.FromArgb((int)(r / tw), (int)(gr / tw), (int)(b / tw));
+    }
+
+    private static string? ExePath(IntPtr hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == IntPtr.Zero) return null;
+        try
+        {
+            var sb = new StringBuilder(1024);
+            var size = sb.Capacity;
+            return QueryFullProcessImageName(process, 0, sb, ref size) ? sb.ToString() : null;
+        }
+        finally { CloseHandle(process); }
+    }
+
+    private const uint WM_GETICON = 0x7F, SMTO_ABORTIFHUNG = 2, PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+    private const int ICON_SMALL = 0, ICON_BIG = 1, ICON_SMALL2 = 2, GCLP_HICON = -14;
+    [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")] private static extern IntPtr GetClassLongPtr(IntPtr hwnd, int index);
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder name, ref int size);
 }

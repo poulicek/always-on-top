@@ -229,8 +229,10 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   reading pane has them too – main is tested first). A minimized Outlook window exposes only ~3 UIA elements →
   unclassified until activated. Same triggers and re-apply burst as Teams; window numbers skip Outlook windows too.
 - **EXPERIMENT: window numbers** (`WindowNumbers`, `Settings.WindowNumbers`, default on, branch
-  `experiment/window-numbers`): an app with 2+ taskbar windows gets number badges 1, 2, 3 … (white bold Segoe UI on a
-  Windows-accent tile, `TeamsBadges.Draw`). App = `TaskbarSplitter.GroupKey` (own AppUserModelID, else image path);
+  `experiment/window-numbers`): an app with 2+ taskbar windows gets number badges 1, 2, 3 … (bold Segoe UI on a tile in the
+  dominant colour of the app's icon – WM_GETICON / class icon / exe icon, most common saturated hue of 24 bins with
+  its neighbours, grey for a monochrome icon, accent without icon; dark digit on a light tile; `PopoutBadges.Draw`;
+  seen: Word #276EE0, Excel #3F9B44, OneNote #AE43D3, Salamander #E8A412). App = `TaskbarSplitter.GroupKey` (own AppUserModelID, else image path);
   while the splitter is on its remembered key (`KeyOf`) – a separated window carries our id. Skipped because they
   have an overlay of their own: Edge browser windows while FaviconOverlay is on, all Teams windows. Other apps'
   overlays cannot be read and would be replaced (none seen so far). Number = lowest free number of the app when the

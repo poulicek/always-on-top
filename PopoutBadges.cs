@@ -310,7 +310,7 @@ internal sealed class PopoutBadges : IDisposable
     }
 
     // White glyph (icon font by default) on a rounded tile (same shape as the favicon badges); also used by WindowNumbers.
-    internal static Bitmap Draw(string glyph, int size, Color tile, string? fontName = null, float em = 0.68f, FontStyle style = FontStyle.Regular)
+    internal static Bitmap Draw(string glyph, int size, Color tile, string? fontName = null, float em = 0.68f, FontStyle style = FontStyle.Regular, Color? ink = null)
     {
         var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
         using var g = Graphics.FromImage(bmp);
@@ -335,7 +335,8 @@ internal sealed class PopoutBadges : IDisposable
             LineAlignment = StringAlignment.Center,
             FormatFlags = StringFormatFlags.NoClip,
         };
-        g.DrawString(glyph, font, Brushes.White, new RectangleF(0, 0, size, size), format);
+        using var brush = new SolidBrush(ink ?? Color.White);
+        g.DrawString(glyph, font, brush, new RectangleF(0, 0, size, size), format);
         return bmp;
     }
 
