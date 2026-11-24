@@ -44,8 +44,10 @@ internal sealed class EdgeAppMode : IDisposable
     // shrinks it instead.
     public event Action<IntPtr>? Declined;
 
-    // Edge windows are this class's job while it is on (CornerShrinker skips them).
-    public bool Handles(IntPtr hwnd) => Enabled && IsEdgeWindow(hwnd);
+    // Edge BROWSER windows are this class's job while it is on, and so are the app windows it creates itself
+    // (CornerShrinker skips them). An Edge window that already is an app window (opened as app, installed site) is
+    // not converted again - a corner pin only applies the compact sizing to it (CornerShrinker).
+    public bool Handles(IntPtr hwnd) => Enabled && (_converting || _pairs.ContainsKey(hwnd) || IsBrowserWindow(hwnd));
 
     public EdgeAppMode(Pinner pinner, Control ui, bool enabled)
     {
@@ -60,7 +62,7 @@ internal sealed class EdgeAppMode : IDisposable
     {
         if (!auto) return;                                          // only corner pins turn into app windows
         if (!Enabled || _converting || _pairs.ContainsKey(hwnd) || _pairs.ContainsValue(hwnd) || !_busy.Add(hwnd)) return;
-        if (!IsEdgeWindow(hwnd)) { _busy.Remove(hwnd); return; }
+        if (!IsBrowserWindow(hwnd)) { _busy.Remove(hwnd); return; }  // already an app window: only sized (CornerShrinker)
         Task.Run(() => ReadAddress(hwnd)).ContinueWith(t =>
             _ui.BeginInvoke(() =>
             {
@@ -207,9 +209,6 @@ internal sealed class EdgeAppMode : IDisposable
     }
 
     // ---- Edge windows ----
-
-    private static bool IsEdgeWindow(IntPtr hwnd) =>
-        ClassName(hwnd) == "Chrome_WidgetWin_1" && string.Equals(Path.GetFileName(ImagePath(hwnd)), "msedge.exe", StringComparison.OrdinalIgnoreCase);
 
     // An Edge BROWSER window (tabs, address bar) - not an app window or installed site. Cheap enough for every
     // system-menu patch: class and title first ("<page> - <profile> - Microsoft Edge"; app windows show only the page

@@ -158,7 +158,10 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   The order matters: `SetWindowPos(HWND_TOPMOST)` is silently refused while the original's fading topmost border sits
   next to the new window; one retry after 300 ms, else the app window is closed and the browser stays pinned.
   `Pinner.Released` of the app window (unpin, drag-out, closed, sweep, Exit) closes it and restores the original with
-  SW_RESTORE (exactly its previous state). Windows without an address bar are left alone. `UseWPF` +
+  SW_RESTORE (exactly its previous state). Only BROWSER windows are converted (`IsBrowserWindow`); an Edge window that
+  already is an app window gets the normal compact sizing from CornerShrinker (`Handles` = browser window, or an app
+  window this class is creating/owns). Tested: existing app window docked + `--pin-corner` → 618 × 768 in the corner,
+  no second window, size restored on unpin. `UseWPF` +
   `<Using Include="System.IO" />` for UIA.
 - **Compact corner windows** (`CornerShrinker`, `Settings.CompactCornerPins`, default on): on `Pinner.Pinned` with
   auto = true the window is resized to `Compact` size (412 × 512 DIP × monitor scale, never larger than it was) and
