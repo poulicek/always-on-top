@@ -228,6 +228,8 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   `MSG_<id>_SUBJECT`; a message window a Text `CONV_<id>_SUBJECT` / Group `MSG_<id>_SUBJECT` (the main window's
   reading pane has them too – main is tested first). A minimized Outlook window exposes only ~3 UIA elements →
   unclassified until activated. Same triggers and re-apply burst as Teams; window numbers skip Outlook windows too.
+  Teams and Outlook: a badge only while the app has 2+ visible taskbar windows (a message window left alone after
+  closing the main window shows none); a window going away re-checks the app's others.
 - **EXPERIMENT: window numbers** (`WindowNumbers`, `Settings.WindowNumbers`, default on, branch
   `experiment/window-numbers`): an app with 2+ taskbar windows gets number badges 1, 2, 3 … (bold Segoe UI on a tile in the
   dominant colour of the app's icon – WM_GETICON / class icon / exe icon, most common saturated hue of 24 bins with

@@ -46,6 +46,7 @@ internal sealed class PopoutBadges : IDisposable
     private sealed class State
     {
         public Kind Kind;
+        public string? App;
         public int Generation;
         public bool Busy;
         public bool Badged;
@@ -94,7 +95,7 @@ internal sealed class PopoutBadges : IDisposable
         if (!_enabled) return;
         switch (code)
         {
-            case HSHELL_WINDOWDESTROYED: _windows.Remove(hwnd); break;
+            case HSHELL_WINDOWDESTROYED: Removed(hwnd); break;
             case HSHELL_WINDOWCREATED or HSHELL_REDRAW: Touch(hwnd, reclassify: true); break;
             case HSHELL_WINDOWACTIVATED or HSHELL_RUDEAPPACTIVATED: Activated(hwnd); break;
         }
@@ -150,7 +151,7 @@ internal sealed class PopoutBadges : IDisposable
 
     private void Track(IntPtr hwnd)
     {
-        var state = new State();
+        var state = new State { App = AppOf(hwnd) };
         _windows[hwnd] = state;
         Later(hwnd, state, ++state.Generation, 300, 0);
     }
@@ -169,7 +170,7 @@ internal sealed class PopoutBadges : IDisposable
     private void Classify(IntPtr hwnd, State state, int generation, int attempt)
     {
         if (!_enabled || !_windows.ContainsKey(hwnd)) return;
-        if (!IsWindow(hwnd)) { _windows.Remove(hwnd); return; }
+        if (!IsWindow(hwnd)) { Removed(hwnd); return; }
         if (state.Busy) { Later(hwnd, state, generation, 300, attempt); return; }
         state.Busy = true;
         Task.Run(() => Detect(hwnd)).ContinueWith(t => _ui.BeginInvoke(() =>
@@ -193,9 +194,9 @@ internal sealed class PopoutBadges : IDisposable
     {
         _taskbar ??= FaviconOverlay.CreateTaskbar();
         if (_taskbar == null) return;
-        if (state.Kind == Kind.Main)
+        if (state.Kind == Kind.Main || !Shared(state))
         {
-            if (state.Badged) _taskbar.SetOverlayIcon(hwnd, IntPtr.Zero, null);   // was misread earlier
+            if (state.Badged) _taskbar.SetOverlayIcon(hwnd, IntPtr.Zero, null);   // misread earlier, or now alone
             state.Badged = false;
             return;
         }
@@ -203,6 +204,17 @@ internal sealed class PopoutBadges : IDisposable
         var hr = _taskbar.SetOverlayIcon(hwnd, Icon(state.Kind), state.Kind.ToString());
         if (hr != 0) Log.Write($"pop-out badges: SetOverlayIcon failed 0x{hr:X8}");
         state.Badged = hr == 0;
+    }
+
+    // Badges only tell windows of the same app apart: a window that is the app's only one (e.g. a message window left
+    // after closing Outlook's main window) shows none.
+    private bool Shared(State state) => _windows.Count(w => w.Value.App == state.App && IsWindowVisible(w.Key)) >= 2;
+
+    private void Removed(IntPtr hwnd)
+    {
+        if (!_windows.Remove(hwnd, out var gone)) return;
+        foreach (var (h, s) in _windows.ToArray())
+            if (s.App == gone.App && s.Badged && IsWindow(h)) Apply(h, s);
     }
 
     private void Clear()
