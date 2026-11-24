@@ -203,8 +203,8 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   the exact pixels (`ToIcon`: 32-bit top-down DIB + empty mask, CreateIconIndirect) – `Bitmap.GetHicon` and
   GetHbitmap blend semi-transparent pixels against black and left a grey fringe at the tile's rounded corners, which
   looked like a taskbar-drawn outline (verified side by side on a test window: fringe gone with the exact pixels).
-- **EXPERIMENT: Teams window badges** (`TeamsBadges`, `Settings.TeamsBadges`, default on, branch
-  `experiment/teams-badges`): new Teams' extra windows get a badge overlay – calendar (E787) on meeting windows incl.
+- **Teams window badges** (`TeamsBadges`, `Settings.TeamsBadges`, default on, merged into main
+  2026-11-24): new Teams' extra windows get a badge overlay – calendar (E787) on meeting windows incl.
   the compact meeting view, chat bubble (E8BD) on popped-out chats, white glyph on a Teams-purple rounded tile; the
   main window is never touched. Teams windows: class `TeamsWebView`, process `ms-teams`, taskbar button (visible,
   unowned, no tool window). Teams sets its presence overlay per window (seen on main, meeting and chat windows, not on
@@ -217,9 +217,10 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   overlay on ALL its windows shortly after one of them gains or loses the focus (user saw the badges vanish on
   activation; an immediate re-apply lost the race), so a focus change involving a Teams window
   (HSHELL_WINDOWACTIVATED / foreground, previous or new window) and a title change (HSHELL_REDRAW) re-apply every
-  badge at 0.15, 0.6, 1.5 and 3 s (one burst at a time) – no polling otherwise.
-  Off/Exit clears the badges (presence returns when Teams next sets it). Revert: tray item off, or drop the branch
-  (TeamsBadges.cs, the Settings/TrayApp lines, the `internal` helpers in FaviconOverlay).
+  badge at 0.15, 0.6, 1.5 and 3 s (one burst at a time) – no polling otherwise; confirmed by the user. A minimized
+  Teams window exposes no UIA content and stays unclassified (no badge) until activated.
+  Off/Exit clears the badges (presence returns when Teams next sets it). Shares `ToIcon` / `CreateTaskbar` /
+  `ITaskbarList3` with FaviconOverlay.
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a

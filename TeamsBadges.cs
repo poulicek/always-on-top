@@ -8,7 +8,7 @@ using static AlwaysOnTop.Native;
 
 namespace AlwaysOnTop;
 
-// EXPERIMENT - Settings.TeamsBadges (default on): the taskbar buttons of new Teams' extra windows show what they are -
+// Settings.TeamsBadges (default on): the taskbar buttons of new Teams' extra windows show what they are -
 // a calendar badge on meeting windows (incl. the compact meeting view), a chat bubble on popped-out chats. The main
 // window keeps its button untouched (Teams' own presence overlay stays there). Teams sets its presence overlay on every
 // window it owns; our badge replaces it on the extra windows (ITaskbarList3.SetOverlayIcon, cross-process, nothing injected).

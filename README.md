@@ -45,7 +45,7 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   Edge browser window shows the current tab's site icon as a small badge (on a small rounded tile), updated when you switch
   tabs or navigate. No badge for a blank tab or for Edge app windows (they show the site's icon themselves).
   The page is not touched or reloaded. Can be switched off in the tray menu.
-- **Teams window badges** (experimental, on by default): taskbar buttons of Microsoft Teams meeting windows show a
+- **Teams window badges** (on by default): taskbar buttons of Microsoft Teams meeting windows show a
   calendar badge and popped-out chats a chat bubble, so they are easy to tell apart from the main window, which keeps
   its presence status. Can be switched off in the tray menu.
 - **Tray icon**: a pin from the Windows icon font, white on a dark taskbar and black on a light one – an outline when
