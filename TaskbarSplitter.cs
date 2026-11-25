@@ -16,24 +16,17 @@ namespace AlwaysOnTop;
 // the taskbar and have no jump list; UWP frame windows (ApplicationFrameWindow) are left alone; elevated windows
 // cannot be changed from a non-elevated process.
 //
-// File Explorer resets the AppUserModelID of a new window once it has finished opening (~1 s, seen: our id gone, a
-// later one stuck), so a separated window is checked again 1 and 3 s later and on every title change (HSHELL_REDRAW,
-// e.g. navigating to another folder) and gets its id back if it lost it (`Reassigned`: its button was re-created).
-//
 // Cost: windows are learnt from RegisterShellHookWindow (HSHELL_WINDOWCREATED / DESTROYED, i.e. only windows the
 // taskbar itself cares about) – no polling, no global hooks. Disabling or Exit clears every id this class set.
 internal sealed class TaskbarSplitter : IDisposable
 {
-    private const int HSHELL_WINDOWCREATED = 1, HSHELL_WINDOWDESTROYED = 2, HSHELL_REDRAW = 6;
+    private const int HSHELL_WINDOWCREATED = 1, HSHELL_WINDOWDESTROYED = 2;
     private const string IdPrefix = "AlwaysOnTop.Separate.";
 
     private readonly HostForm _host;
     private readonly Dictionary<IntPtr, string> _keys = new();       // taskbar windows seen → group key
     private readonly HashSet<IntPtr> _separated = new();            // windows that got our id
     private bool _enabled;
-
-    // A separated window got its id set again (its taskbar button was re-created, overlays on it are gone).
-    public event Action<IntPtr>? Reassigned;
 
     public TaskbarSplitter(HostForm host, bool enabled)
     {
@@ -68,29 +61,6 @@ internal sealed class TaskbarSplitter : IDisposable
         if (!_enabled) return;
         if (code == HSHELL_WINDOWCREATED) Add(hwnd);
         else if (code == HSHELL_WINDOWDESTROYED) { _keys.Remove(hwnd); _separated.Remove(hwnd); }
-        else if (code == HSHELL_REDRAW) Verify(hwnd);
-    }
-
-    private static string IdFor(IntPtr hwnd) => IdPrefix + hwnd.ToInt64().ToString("X");
-
-    private void VerifyLater(IntPtr hwnd)
-    {
-        foreach (var delay in new[] { 1000, 3000 })
-        {
-            var timer = new System.Windows.Forms.Timer { Interval = delay };
-            timer.Tick += (_, _) => { timer.Dispose(); Verify(hwnd); };
-            timer.Start();
-        }
-    }
-
-    private void Verify(IntPtr hwnd)
-    {
-        if (!_enabled || !_separated.Contains(hwnd) || !IsWindow(hwnd)) return;
-        var id = IdFor(hwnd);
-        if (GetAppId(hwnd) == id) return;
-        if (SetAppId(hwnd, id) != 0) return;
-        Log.Write($"separate: id restored on '{WindowTitle(hwnd)}'");
-        Reassigned?.Invoke(hwnd);
     }
 
     // A window the taskbar shows: if its app already has a window with the original identity, give it its own id.
@@ -103,7 +73,7 @@ internal sealed class TaskbarSplitter : IDisposable
         var groupHasOriginal = _keys.Any(p => p.Value == key && !_separated.Contains(p.Key));
         _keys[hwnd] = key;
         if (!groupHasOriginal) return;                              // first window of the app keeps its identity
-        if (SetAppId(hwnd, IdFor(hwnd)) == 0) { _separated.Add(hwnd); VerifyLater(hwnd); }
+        if (SetAppId(hwnd, IdPrefix + hwnd.ToInt64().ToString("X")) == 0) _separated.Add(hwnd);
         else Log.Write($"separate failed {hwnd} '{WindowTitle(hwnd)}'");
     }
 

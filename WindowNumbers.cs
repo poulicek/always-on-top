@@ -44,7 +44,6 @@ internal sealed class WindowNumbers : IDisposable
         _splitter = splitter;
         _hasOverlay = hasOverlay;
         _ui.ShellMessage += OnShellMessage;
-        _splitter.Reassigned += OnReassigned;
         Enabled = enabled;
     }
 
@@ -129,21 +128,6 @@ internal sealed class WindowNumbers : IDisposable
         }
     }
 
-    // The splitter set a window's AppUserModelID again: the new taskbar button has no overlay yet.
-    private void OnReassigned(IntPtr hwnd)
-    {
-        if (!_enabled || !_windows.TryGetValue(hwnd, out var entry)) return;
-        var timer = new System.Windows.Forms.Timer { Interval = 300 };
-        timer.Tick += (_, _) =>
-        {
-            timer.Dispose();
-            if (!_enabled || !_windows.ContainsKey(hwnd)) return;
-            _badged.Remove(hwnd);
-            Update(entry.Key);
-        };
-        timer.Start();
-    }
-
     private string? Add(IntPtr hwnd)
     {
         if (_windows.ContainsKey(hwnd) || !TaskbarSplitter.IsTaskbarWindow(hwnd)) return null;
@@ -199,7 +183,6 @@ internal sealed class WindowNumbers : IDisposable
     public void Dispose()
     {
         _ui.ShellMessage -= OnShellMessage;
-        _splitter.Reassigned -= OnReassigned;
         if (_enabled) _ui.RemoveShellHook();
         Clear();
     }
