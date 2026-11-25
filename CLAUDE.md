@@ -242,13 +242,16 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   have an overlay of their own: Edge browser windows while FaviconOverlay is on, all Teams windows; also File
   Explorer (never separated). Other apps'
   overlays cannot be read and would be replaced (none seen so far). Number = lowest free number of the app when the
-  window appears, kept while it lives (closing #2 of 3 leaves 1 and 3; the next window gets 2). Start: the window with
+  window appears; closing a window moves the higher numbers down (1 2 3, close 2 → 1 2 – the user read a kept gap
+  as a fault). Start: the window with
   the app's own identity first (`IsSeparated` false, sits on the pinned icon), then z-order (= the order the splitter
   separated them in, i.e. taskbar order). Triggers: HSHELL_WINDOWCREATED (+0.5 s, an Edge title may not be set yet)
-  and DESTROYED; scans run 1 s after enabling / Refresh (an AppUserModelID change re-creates the button and would drop
+  and DESTROYED; activation / title change (HSHELL_WINDOWACTIVATED, REDRAW) re-sets a numbered window's badge (one of
+  four Word windows was seen without one, cause unknown) and picks up a window not seen yet (only with a title – a new
+  Edge window is activated before it has one); left-out windows are remembered (`_ignored`) to keep that cheap; scans run 1 s after enabling / Refresh (an AppUserModelID change re-creates the button and would drop
   an overlay set at once). Refresh after toggling the favicon feature or the splitter, and when accent / icon size
   change (`ThemeChanged`, preference notifications are frequent). Verified with Character Map: 2 windows → 1 2,
-  third → 3, close #2 → 1 3, new → 2, down to one → no badge.
+  third → 3, close #2 → 1 2, new → 3, down to one → no badge.
 - **Removed: frameless pinned windows** (tried, removed to keep behaviour consistent across apps). Findings, so it
   is not retried: classic windows CAN be made frameless from outside (remove WS_CAPTION|WS_THICKFRAME, SetWindowPos
   onto the former client rect with FRAMECHANGED; needs crash repair). Windows with an app-drawn title bar cannot: a

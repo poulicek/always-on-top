@@ -12,20 +12,22 @@ namespace AlwaysOnTop;
 //     splitter is on, its remembered key is used (a separated window carries our id instead).
 //   * Left out - they show an overlay of their own: Edge browser windows while FaviconOverlay is on (tab icon) and every
 //     Teams / Outlook window (presence, PopoutBadges). An overlay set by any other app cannot be read and would be replaced.
-//   * Numbers: the lowest free number of the app when a window first appears; a window keeps its number while it
-//     lives. At start the window with the app's own identity (the pinned icon, leftmost) gets 1, then taskbar order
+//   * Numbers: the lowest free number of the app when a window first appears; when a window closes, the app's
+//     higher numbers move down (1 2 3, close 2 -> 1 2; a gap read as a fault). At start the window with the app's own identity (the pinned icon, leftmost) gets 1, then taskbar order
 //     (z-order, the order the splitter separated them in). The badges show only while the app has 2+ windows.
 //   * Tile colour = the dominant colour of the app's icon (window icon via WM_GETICON / class icon, else the exe's
 //     icon): the most common saturated hue (24 hue bins, weighted by saturation x value, with its neighbours),
 //     averaged; an icon without real colour gives a neutral grey, no icon at all the Windows accent. A light tile gets
 //     a dark digit. Computed once per app.
 //   * Triggers: HSHELL_WINDOWCREATED (evaluated 0.5 s later - an Edge window may not carry its title yet) and
-//     HSHELL_WINDOWDESTROYED from the shell hook - no polling. Ordinary apps never touch their overlay, so a badge is
-//     set once.
+//     HSHELL_WINDOWDESTROYED from the shell hook - no polling. Activation and title changes (HSHELL_WINDOWACTIVATED /
+//     REDRAW) re-set a numbered window's badge (seen: one of four Word windows without its badge) and pick up a window
+//     missed so far (e.g. not yet visible when it was created).
 // Off / Exit removes the badges.
 internal sealed class WindowNumbers : IDisposable
 {
-    private const int HSHELL_WINDOWCREATED = 1, HSHELL_WINDOWDESTROYED = 2;
+    private const int HSHELL_WINDOWCREATED = 1, HSHELL_WINDOWDESTROYED = 2, HSHELL_WINDOWACTIVATED = 4, HSHELL_REDRAW = 6,
+        HSHELL_RUDEAPPACTIVATED = 0x8004;
 
     private readonly HostForm _ui;
     private readonly TaskbarSplitter _splitter;
@@ -34,6 +36,7 @@ internal sealed class WindowNumbers : IDisposable
     private readonly Dictionary<IntPtr, int> _badged = new();          // window -> number shown
     private readonly Dictionary<(int, int), IntPtr> _icons = new();     // (number, tile argb) -> icon
     private readonly Dictionary<string, Color> _colors = new();          // app -> tile colour
+    private readonly HashSet<IntPtr> _ignored = new();                   // taskbar windows left out (own overlay ...)
     private FaviconOverlay.ITaskbarList3? _taskbar;
     private bool _enabled;
     private string _look = "";                                        // accent | icon size the icons were drawn with
@@ -121,19 +124,32 @@ internal sealed class WindowNumbers : IDisposable
             };
             timer.Start();
         }
-        else if (code == HSHELL_WINDOWDESTROYED && _windows.Remove(hwnd, out var entry))
+        else if (code == HSHELL_WINDOWDESTROYED)
         {
+            _ignored.Remove(hwnd);
+            if (!_windows.Remove(hwnd, out var entry)) return;
             _badged.Remove(hwnd);
             Update(entry.Key);
+        }
+        else if (code is HSHELL_WINDOWACTIVATED or HSHELL_RUDEAPPACTIVATED or HSHELL_REDRAW && hwnd != IntPtr.Zero)
+        {
+            if (_windows.TryGetValue(hwnd, out var known))
+            {
+                _badged.Remove(hwnd);                                  // set again: cheap, and heals a lost badge
+                Update(known.Key);
+            }
+            // Not seen yet. Only with a title: a brand-new Edge window is activated before it has one, and without
+            // the title it does not look like a browser window (which has an overlay of its own).
+            else if (!_ignored.Contains(hwnd) && WindowTitle(hwnd).Length > 0 && Add(hwnd) is { } key) Update(key);
         }
     }
 
     private string? Add(IntPtr hwnd)
     {
         if (_windows.ContainsKey(hwnd) || !TaskbarSplitter.IsTaskbarWindow(hwnd)) return null;
-        if (PopoutBadges.IsTarget(hwnd) || _hasOverlay(hwnd) || TaskbarSplitter.Excluded(hwnd)) return null;
+        if (PopoutBadges.IsTarget(hwnd) || _hasOverlay(hwnd) || TaskbarSplitter.Excluded(hwnd)) { _ignored.Add(hwnd); return null; }
         var key = _splitter.KeyOf(hwnd) ?? TaskbarSplitter.GroupKey(hwnd);
-        if (key == null) return null;
+        if (key == null) { _ignored.Add(hwnd); return null; }
         var used = _windows.Where(p => p.Value.Key == key && IsWindow(p.Key)).Select(p => p.Value.Number).ToHashSet();
         var number = 1;
         while (used.Contains(number)) number++;
@@ -151,7 +167,14 @@ internal sealed class WindowNumbers : IDisposable
     private void Update(string key)
     {
         foreach (var dead in _windows.Keys.Where(h => !IsWindow(h)).ToList()) { _windows.Remove(dead); _badged.Remove(dead); }
-        var members = _windows.Where(p => p.Value.Key == key).ToList();
+        // Numbers without gaps: a closed window's higher numbers move down, order kept.
+        var members = _windows.Where(p => p.Value.Key == key).OrderBy(p => p.Value.Number).ToList();
+        for (var i = 0; i < members.Count; i++)
+            if (members[i].Value.Number != i + 1)
+            {
+                members[i] = new(members[i].Key, (key, i + 1));
+                _windows[members[i].Key] = (key, i + 1);
+            }
         _taskbar ??= FaviconOverlay.CreateTaskbar();
         if (_taskbar == null) return;
         var tile = _colors.GetValueOrDefault(key, Theme.Accent());
@@ -175,6 +198,7 @@ internal sealed class WindowNumbers : IDisposable
             if (IsWindow(hwnd)) _taskbar?.SetOverlayIcon(hwnd, IntPtr.Zero, null);
         _badged.Clear();
         _windows.Clear();
+        _ignored.Clear();
         foreach (var icon in _icons.Values) FaviconOverlay.DestroyIcon(icon);
         _icons.Clear();
         _colors.Clear();
