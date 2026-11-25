@@ -144,7 +144,11 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   `PKEY_AppUserModel_ID`, VT_LPWSTR to set, VT_EMPTY to clear – both take effect instantly). Per group key (window's
   own AppUserModelID, else process image path) the first window keeps its identity (pinned icon, jump list), the
   others get `AlwaysOnTop.Separate.<hwnd>`. New windows from `RegisterShellHookWindow` – no polling. Off / Exit clears
-  every id it set. Skips ApplicationFrameWindow (UWP) and CoreWindow. Keeping a new window's button next to its
+  every id it set. Skips ApplicationFrameWindow (UWP) and CoreWindow.
+  File Explorer resets a new window's AppUserModelID ~1 s after opening (probe: id set at once gone after 1 s, one
+  set later stuck) – separated windows are re-checked at 1 and 3 s and on HSHELL_REDRAW and get the id back
+  (`Reassigned` → WindowNumbers re-applies the badge on the re-created button). A separated Explorer window shows a
+  generic folder icon (no own window icon). Keeping a new window's button next to its
   app's other buttons was tried and was not reliable.
 - **Compact Edge windows** (`EdgeAppMode`, `Settings.EdgeAppWindows`, default on): Edge cannot be put into a minimal
   mode from outside, so on `Pinner.Pinned` with auto = true (corner docks only – a menu pin keeps the browser window)
