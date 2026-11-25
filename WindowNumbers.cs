@@ -131,7 +131,7 @@ internal sealed class WindowNumbers : IDisposable
     private string? Add(IntPtr hwnd)
     {
         if (_windows.ContainsKey(hwnd) || !TaskbarSplitter.IsTaskbarWindow(hwnd)) return null;
-        if (PopoutBadges.IsTarget(hwnd) || _hasOverlay(hwnd)) return null;
+        if (PopoutBadges.IsTarget(hwnd) || _hasOverlay(hwnd) || TaskbarSplitter.Excluded(hwnd)) return null;
         var key = _splitter.KeyOf(hwnd) ?? TaskbarSplitter.GroupKey(hwnd);
         if (key == null) return null;
         var used = _windows.Where(p => p.Value.Key == key && IsWindow(p.Key)).Select(p => p.Value.Number).ToHashSet();

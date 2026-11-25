@@ -144,7 +144,10 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   `PKEY_AppUserModel_ID`, VT_LPWSTR to set, VT_EMPTY to clear – both take effect instantly). Per group key (window's
   own AppUserModelID, else process image path) the first window keeps its identity (pinned icon, jump list), the
   others get `AlwaysOnTop.Separate.<hwnd>`. New windows from `RegisterShellHookWindow` – no polling. Off / Exit clears
-  every id it set. Skips ApplicationFrameWindow (UWP) and CoreWindow. Keeping a new window's button next to its
+  every id it set. Skips ApplicationFrameWindow (UWP) and CoreWindow, and File Explorer (`Excluded`, CabinetWClass): it
+  resets a window's AppUserModelID ~1 s after opening and on every folder change (probed: our id gone after 1 s, a
+  later one stuck until the next navigation) – re-setting it made the button collapse and jump, so Explorer windows
+  stay combined and get no window numbers. Keeping a new window's button next to its
   app's other buttons was tried and was not reliable.
 - **Compact Edge windows** (`EdgeAppMode`, `Settings.EdgeAppWindows`, default on): Edge cannot be put into a minimal
   mode from outside, so on `Pinner.Pinned` with auto = true (corner docks only – a menu pin keeps the browser window)
@@ -236,7 +239,8 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   its neighbours, grey for a monochrome icon, accent without icon; dark digit on a light tile; `PopoutBadges.Draw`;
   seen: Word #276EE0, Excel #3F9B44, OneNote #AE43D3, Salamander #E8A412). App = `TaskbarSplitter.GroupKey` (own AppUserModelID, else image path);
   while the splitter is on its remembered key (`KeyOf`) – a separated window carries our id. Skipped because they
-  have an overlay of their own: Edge browser windows while FaviconOverlay is on, all Teams windows. Other apps'
+  have an overlay of their own: Edge browser windows while FaviconOverlay is on, all Teams windows; also File
+  Explorer (never separated). Other apps'
   overlays cannot be read and would be replaced (none seen so far). Number = lowest free number of the app when the
   window appears, kept while it lives (closing #2 of 3 leaves 1 and 3; the next window gets 2). Start: the window with
   the app's own identity first (`IsSeparated` false, sits on the pinned icon), then z-order (= the order the splitter

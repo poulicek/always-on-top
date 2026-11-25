@@ -16,6 +16,9 @@ namespace AlwaysOnTop;
 // the taskbar and have no jump list; UWP frame windows (ApplicationFrameWindow) are left alone; elevated windows
 // cannot be changed from a non-elevated process.
 //
+// File Explorer is left alone (`Excluded`): it resets the AppUserModelID of its windows ~1 s after opening and on
+// every folder change, so a separated Explorer window kept falling back onto the shared button.
+//
 // Cost: windows are learnt from RegisterShellHookWindow (HSHELL_WINDOWCREATED / DESTROYED, i.e. only windows the
 // taskbar itself cares about) – no polling, no global hooks. Disabling or Exit clears every id this class set.
 internal sealed class TaskbarSplitter : IDisposable
@@ -66,7 +69,7 @@ internal sealed class TaskbarSplitter : IDisposable
     // A window the taskbar shows: if its app already has a window with the original identity, give it its own id.
     private void Add(IntPtr hwnd)
     {
-        if (_keys.ContainsKey(hwnd) || !IsTaskbarWindow(hwnd)) return;
+        if (_keys.ContainsKey(hwnd) || !IsTaskbarWindow(hwnd) || Excluded(hwnd)) return;
         var key = GroupKey(hwnd);
         if (key == null) return;
         PruneDead();
@@ -107,6 +110,9 @@ internal sealed class TaskbarSplitter : IDisposable
         return ClassName(hwnd) is not ("ApplicationFrameWindow" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd"
             or "Progman" or "WorkerW" or "Windows.UI.Core.CoreWindow");
     }
+
+    // File Explorer windows (CabinetWClass) keep their shared button.
+    internal static bool Excluded(IntPtr hwnd) => ClassName(hwnd) == "CabinetWClass";
 
     // The app a window belongs to as this class grouped it (a separated window's own id no longer tells).
     public string? KeyOf(IntPtr hwnd) => _enabled ? _keys.GetValueOrDefault(hwnd) : null;
