@@ -63,7 +63,9 @@ internal sealed class TaskbarSplitter : IDisposable
     {
         if (!_enabled) return;
         if (code == HSHELL_WINDOWCREATED) Add(hwnd);
-        else if (code == HSHELL_WINDOWDESTROYED) { _keys.Remove(hwnd); _separated.Remove(hwnd); }
+        // The taskbar also sends DESTROYED when a window is only hidden (Word hides a window while it swaps the
+        // document in it); such a window keeps its id and its entry, so it is still known when it shows again.
+        else if (code == HSHELL_WINDOWDESTROYED && !IsWindow(hwnd)) { _keys.Remove(hwnd); _separated.Remove(hwnd); }
     }
 
     // A window the taskbar shows: if its app already has a window with the original identity, give it its own id.
@@ -73,9 +75,14 @@ internal sealed class TaskbarSplitter : IDisposable
         var key = GroupKey(hwnd);
         if (key == null) return;
         PruneDead();
-        var groupHasOriginal = _keys.Any(p => p.Value == key && !_separated.Contains(p.Key));
+        var groupHasOriginal = _keys.Any(p => p.Value == key && !_separated.Contains(p.Key) && IsWindowVisible(p.Key));
         _keys[hwnd] = key;
-        if (!groupHasOriginal) return;                              // first window of the app keeps its identity
+        var stray = GetAppId(hwnd)?.StartsWith(IdPrefix) == true;   // our id from an earlier run (crash)
+        if (!groupHasOriginal)                                      // first window of the app keeps its identity
+        {
+            if (stray) SetAppId(hwnd, null);
+            return;
+        }
         if (SetAppId(hwnd, IdPrefix + hwnd.ToInt64().ToString("X")) == 0) _separated.Add(hwnd);
         else Log.Write($"separate failed {hwnd} '{WindowTitle(hwnd)}'");
     }
@@ -122,7 +129,7 @@ internal sealed class TaskbarSplitter : IDisposable
     internal static string? GroupKey(IntPtr hwnd)
     {
         var id = GetAppId(hwnd);
-        if (!string.IsNullOrEmpty(id)) return id.StartsWith(IdPrefix) ? null : "id:" + id;
+        if (!string.IsNullOrEmpty(id) && !id.StartsWith(IdPrefix)) return "id:" + id;   // ours: fall back to the exe
         GetWindowThreadProcessId(hwnd, out var pid);
         var process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
         if (process == IntPtr.Zero) return null;

@@ -147,7 +147,13 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   every id it set. Skips ApplicationFrameWindow (UWP) and CoreWindow, and File Explorer (`Excluded`, CabinetWClass): it
   resets a window's AppUserModelID ~1 s after opening and on every folder change (probed: our id gone after 1 s, a
   later one stuck until the next navigation) – re-setting it made the button collapse and jump, so Explorer windows
-  stay combined and get no window numbers. Keeping a new window's button next to its
+  stay combined and get no window numbers.
+  HSHELL_WINDOWDESTROYED also comes for a window that is only HIDDEN (Word hides a window while it swaps the
+  document in it): such a window keeps its entry and id (removed only once `!IsWindow`), otherwise it came back
+  carrying our id but unknown – GroupKey refused our prefix → never tracked, no window number (seen: 3 Word windows,
+  third without badge). GroupKey now falls back to the exe for our id, a stray id (earlier run) on an app's first
+  window is cleared, and only a VISIBLE original counts as the group's original. `--status` lists the window
+  numbers (`n=hwnd`, "(no badge)"). Keeping a new window's button next to its
   app's other buttons was tried and was not reliable.
 - **Compact Edge windows** (`EdgeAppMode`, `Settings.EdgeAppWindows`, default on): Edge cannot be put into a minimal
   mode from outside, so on `Pinner.Pinned` with auto = true (corner docks only – a menu pin keeps the browser window)
@@ -247,7 +253,7 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   the app's own identity first (`IsSeparated` false, sits on the pinned icon), then z-order (= the order the splitter
   separated them in, i.e. taskbar order). Triggers: HSHELL_WINDOWCREATED (+0.5 s, an Edge title may not be set yet)
   and DESTROYED; activation / title change (HSHELL_WINDOWACTIVATED, REDRAW) re-sets a numbered window's badge (one of
-  four Word windows was seen without one, cause unknown) and picks up a window not seen yet (only with a title – a new
+  four Word windows was seen without one – the hidden-window case in TaskbarSplitter) and a moment later (0.6, 2 s) and picks up a window not seen yet (only with a title – a new
   Edge window is activated before it has one); left-out windows are remembered (`_ignored`) to keep that cheap; scans run 1 s after enabling / Refresh (an AppUserModelID change re-creates the button and would drop
   an overlay set at once). Refresh after toggling the favicon feature or the splitter, and when accent / icon size
   change (`ThemeChanged`, preference notifications are frequent). Verified with Character Map: 2 windows → 1 2,

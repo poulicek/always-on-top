@@ -274,6 +274,7 @@ internal sealed class TrayApp : ApplicationContext
                 Log.Write($"status: patched={_menuHook.PatchedCount} pinned={_pinner.Count} " +
                           $"[{string.Join(", ", _pinner.Windows.Select(w => $"{w.Hwnd}:'{w.Title}'"))}] border={_settings.ShowBorder} stick={_settings.StickToEdges} corner={_settings.AutoPinCorner} hover={_settings.HoverReveal} split={_settings.SeparateTaskbarButtons} update={_settings.AutoUpdate} v{Updater.Current} " +
                           $"autostart={_settings.AutoStart} ws={Environment.WorkingSet / 1048576} MB");
+                Log.Write($"status: window numbers [{_numbers.Describe()}]");
                 break;
         }
     }

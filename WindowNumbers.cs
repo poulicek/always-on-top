@@ -135,14 +135,32 @@ internal sealed class WindowNumbers : IDisposable
         {
             if (_windows.TryGetValue(hwnd, out var known))
             {
-                _badged.Remove(hwnd);                                  // set again: cheap, and heals a lost badge
-                Update(known.Key);
+                // Set again now and a moment later: cheap, and heals a badge the app or the taskbar dropped (seen:
+                // the active Word window without its badge).
+                Reapply(hwnd, known.Key);
+                foreach (var delay in new[] { 600, 2000 })
+                {
+                    var timer = new System.Windows.Forms.Timer { Interval = delay };
+                    timer.Tick += (_, _) => { timer.Dispose(); if (_enabled && _windows.TryGetValue(hwnd, out var k)) Reapply(hwnd, k.Key); };
+                    timer.Start();
+                }
             }
             // Not seen yet. Only with a title: a brand-new Edge window is activated before it has one, and without
             // the title it does not look like a browser window (which has an overlay of its own).
             else if (!_ignored.Contains(hwnd) && WindowTitle(hwnd).Length > 0 && Add(hwnd) is { } key) Update(key);
         }
     }
+
+    private void Reapply(IntPtr hwnd, string key)
+    {
+        _badged.Remove(hwnd);
+        Update(key);
+    }
+
+    // For --status.
+    public string Describe() => string.Join(", ", _windows.GroupBy(p => p.Value.Key).Where(g => g.Count() > 1).Select(g =>
+        $"{Path.GetFileName(g.Key)}: " + string.Join(" ", g.OrderBy(p => p.Value.Number).Select(p =>
+            $"{p.Value.Number}={p.Key}{(_badged.ContainsKey(p.Key) ? "" : "(no badge)")}"))));
 
     private string? Add(IntPtr hwnd)
     {
@@ -183,7 +201,9 @@ internal sealed class WindowNumbers : IDisposable
             if (members.Count >= 2)
             {
                 if (_badged.TryGetValue(hwnd, out var shown) && shown == number) continue;
-                if (_taskbar.SetOverlayIcon(hwnd, Icon(number, tile), $"Window {number}") == 0) _badged[hwnd] = number;
+                var hr = _taskbar.SetOverlayIcon(hwnd, Icon(number, tile), $"Window {number}");
+                if (hr == 0) _badged[hwnd] = number;
+                else Log.Write($"window numbers: SetOverlayIcon {hwnd} failed 0x{hr:X8}");
             }
             else if (_badged.Remove(hwnd))
             {
