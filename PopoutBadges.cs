@@ -15,7 +15,7 @@ namespace AlwaysOnTop;
 // automation id ends in "_SUBJECT" (MSG_<id>_SUBJECT, the subject box); message = a Text/Group "..._SUBJECT"
 // (CONV_<id>_SUBJECT, the shown subject). Blue tile (Outlook brand colour).
 // Teams: the taskbar buttons of new Teams' extra windows show what they are -
-// a calendar badge on meeting windows (incl. the compact meeting view), a chat bubble on popped-out chats. The main
+// a phone (call) badge on meeting windows (incl. the compact meeting view), a chat bubble on popped-out chats. The main
 // window keeps its button untouched (Teams' own presence overlay stays there). Teams sets its presence overlay on every
 // window it owns; our badge replaces it on the extra windows (ITaskbarList3.SetOverlayIcon, cross-process, nothing injected).
 //   * Teams windows: class TeamsWebView, process ms-teams.exe, with a taskbar button (visible, unowned, no tool window).
@@ -302,7 +302,7 @@ internal sealed class PopoutBadges : IDisposable
         if (_icons.TryGetValue(kind, out var icon)) return icon;
         var (glyph, tile) = kind switch
         {
-            Kind.Meeting => ("", TeamsPurple),
+            Kind.Meeting => ("", TeamsPurple),
             Kind.Chat => ("", TeamsPurple),
             Kind.Mail => ("", OutlookBlue),
             _ => ("", OutlookBlue),

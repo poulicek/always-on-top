@@ -213,7 +213,7 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   GetHbitmap blend semi-transparent pixels against black and left a grey fringe at the tile's rounded corners, which
   looked like a taskbar-drawn outline (verified side by side on a test window: fringe gone with the exact pixels).
 - **Teams window badges** (`PopoutBadges`, was TeamsBadges; `Settings.TeamsBadges`, default on, merged into main
-  2026-11-24): new Teams' extra windows get a badge overlay – calendar (E787) on meeting windows incl.
+  2026-11-24): new Teams' extra windows get a badge overlay – phone (E717, was a calendar – a call reads better) on meeting windows incl.
   the compact meeting view, chat bubble (E8BD) on popped-out chats, white glyph on a Teams-purple rounded tile; the
   main window is never touched. Teams windows: class `TeamsWebView`, process `ms-teams`, taskbar button (visible,
   unowned, no tool window). Teams sets its presence overlay per window (seen on main, meeting and chat windows, not on
