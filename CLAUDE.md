@@ -220,7 +220,9 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   the compact view) and uses no window icons (WM_GETICON 0) – our overlay simply replaces the presence one on the
   extra windows. Kind via UIA (thread pool, language independent): meeting = AutomationId `hangup-button` (Leave) or
   `prejoin-join-button` (guessed, not seen yet); main = app bar buttons whose AutomationIds are the built-in app ids
-  (Activity `14d6962d-…`, Chat `3b64df9d-…`, Calendar `ef56c0de-…`); chat = a Group `chat-header-<thread id>`; none
+  (Activity `14d6962d-…`, Chat `3b64df9d-…`, Calendar `ef56c0de-…`); chat = a Group `chat-header-<thread id>`; any other extra Teams window with content (a
+  popped-out channel – seen without a badge) is `Other` and gets the chat badge too, decided only from the third
+  attempt on (~3 s, the window has loaded; ≥ 5 Buttons = has content, a minimized window has none); none
   (loading) → retries 1, 2, 3 s … (max 8). A FindFirst by id takes ~60 ms on a Teams window. Overlay changes are not
   observable (no shell-hook message, no explorer WinEvent – probed on a test window). Teams re-sets the presence
   overlay on ALL its windows shortly after one of them gains or loses the focus (user saw the badges vanish on

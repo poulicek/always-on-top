@@ -39,9 +39,9 @@ internal sealed class PopoutBadges : IDisposable
         { "14d6962d-6eeb-4f48-8890-de55454bb136", "3b64df9d-7e97-4d9c-ac5c-2e0a5d8e6f40", "ef56c0de-36fc-4ef8-b417-3d82ba9d073c" };
     private static readonly string[] MeetingIds = { "hangup-button", "prejoin-join-button" };
 
-    private enum Kind { Unknown, Main, Meeting, Chat, Mail, Compose }
+    private enum Kind { Unknown, Main, Meeting, Chat, Other, Mail, Compose }   // Other = extra Teams window of another kind (channel ...)
 
-    private static bool Badged(Kind kind) => kind is Kind.Meeting or Kind.Chat or Kind.Mail or Kind.Compose;
+    private static bool Badged(Kind kind) => kind is Kind.Meeting or Kind.Chat or Kind.Other or Kind.Mail or Kind.Compose;
 
     private sealed class State
     {
@@ -173,7 +173,7 @@ internal sealed class PopoutBadges : IDisposable
         if (!IsWindow(hwnd)) { Removed(hwnd); return; }
         if (state.Busy) { Later(hwnd, state, generation, 300, attempt); return; }
         state.Busy = true;
-        Task.Run(() => Detect(hwnd)).ContinueWith(t => _ui.BeginInvoke(() =>
+        Task.Run(() => Detect(hwnd, settled: attempt >= 2)).ContinueWith(t => _ui.BeginInvoke(() =>
         {
             state.Busy = false;
             if (!_enabled || !_windows.ContainsKey(hwnd)) return;
@@ -261,7 +261,10 @@ internal sealed class PopoutBadges : IDisposable
     }
 
     // Thread pool. UIA FindFirst by automation id runs in the provider (~60 ms on a Teams window).
-    private static Kind Detect(IntPtr hwnd)
+    // settled: the window has had a few seconds to load; a Teams window with real content that is neither meeting,
+    // main nor chat (a popped-out channel, ...) is then Other and gets the chat badge. A minimized window has no
+    // content and stays Unknown.
+    private static Kind Detect(IntPtr hwnd, bool settled)
     {
         var root = AutomationElement.FromHandle(hwnd);
         if (AppOf(hwnd) == "outlook") return DetectOutlook(root);
@@ -270,6 +273,8 @@ internal sealed class PopoutBadges : IDisposable
         var groups = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group));
         foreach (AutomationElement group in groups)
             if (group.Current.AutomationId.StartsWith("chat-header-", StringComparison.Ordinal)) return Kind.Chat;
+        if (settled && root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button)).Count >= 5)
+            return Kind.Other;
         return Kind.Unknown;
     }
 
@@ -303,7 +308,7 @@ internal sealed class PopoutBadges : IDisposable
         var (glyph, tile) = kind switch
         {
             Kind.Meeting => ("", TeamsPurple),
-            Kind.Chat => ("", TeamsPurple),
+            Kind.Chat or Kind.Other => ("", TeamsPurple),
             Kind.Mail => ("", OutlookBlue),
             _ => ("", OutlookBlue),
         };
