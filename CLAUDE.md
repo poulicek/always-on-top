@@ -207,7 +207,10 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   a rounded tile in the tab's background colour without outline (`Plate`; an outline looked
   cramped). Edge's profile badge (work briefcase) is part of the button icon, not an overlay – no conflict. No
   overlay for a blank tab (address bar empty, about:blank, edge://newtab – same UIA walk) and never for windows
-  without TabItems (app windows, installed sites – overlay removed, window ignored). Measured with real use (A/B,
+  without a tab strip (app windows, installed sites – overlay removed, window ignored). "No strip" = no TabItem and
+  no visible Tab control: with the active tab inside a COLLAPSED tab group no selected TabItem was found, the window
+  was taken for an app window and ignored for good (seen: a PDF window never got its overlay); now a strip without a
+  usable selected tab counts as "loading" (retries, overlay kept). Measured with real use (A/B,
   feature off/on): ~80 ms CPU per minute, ~5 MB private. Off/Exit clears the overlays. The HICON is built from
   the exact pixels (`ToIcon`: 32-bit top-down DIB + empty mask, CreateIconIndirect) – `Bitmap.GetHicon` and
   GetHbitmap blend semi-transparent pixels against black and left a grey fringe at the tile's rounded corners, which

@@ -194,8 +194,10 @@ internal sealed class FaviconOverlay : IDisposable
     private static (Bitmap? Icon, bool NoTabs, bool Blank, bool Loading) Capture(IntPtr hwnd)
     {
         if (!IsWindow(hwnd) || IsIconic(hwnd) || !GetWindowRect(hwnd, out var wr)) return (null, false, false, false);
-        var (tab, close, address) = SelectedTab(hwnd);
-        if (tab == null) return (null, true, false, false);
+        var (tab, close, address, strip) = SelectedTab(hwnd);
+        // No tab strip at all = app window / installed site. A strip without a usable selected tab (seen: the active
+        // tab inside a collapsed tab group) is NOT that - try again a little later, keep the overlay meanwhile.
+        if (tab == null) return (null, !strip, false, strip);
         if (address != null && IsBlank(address)) return (null, false, true, false);
         var first = CaptureTab(hwnd, wr, tab.Value, close);
         if (first == null) return (null, false, false, false);
@@ -250,12 +252,13 @@ internal sealed class FaviconOverlay : IDisposable
         return ExtractIcon(region, (int)Math.Round(16 * scale), (int)Math.Round(6 * scale));
     }
 
-    // The selected tab of the browser window, its close button and the address bar's text (UIA, web content skipped;
-    // address null when no address bar was found).
-    private static (System.Windows.Rect? Tab, System.Windows.Rect? Close, string? Address) SelectedTab(IntPtr hwnd)
+    // The selected tab of the browser window, its close button, the address bar's text (UIA, web content skipped;
+    // address null when no address bar was found) and whether the window has a tab strip at all.
+    private static (System.Windows.Rect? Tab, System.Windows.Rect? Close, string? Address, bool Strip) SelectedTab(IntPtr hwnd)
     {
         System.Windows.Rect? tab = null, close = null;
         string? address = null;
+        var strip = false;
         var walker = TreeWalker.ControlViewWalker;
         var queue = new Queue<(AutomationElement El, int Depth)>();
         queue.Enqueue((AutomationElement.FromHandle(hwnd), 0));
@@ -265,8 +268,10 @@ internal sealed class FaviconOverlay : IDisposable
             var (el, depth) = queue.Dequeue();
             var type = el.Current.ControlType;
             if (type == ControlType.Document) continue;
+            if (type == ControlType.Tab && !el.Current.BoundingRectangle.IsEmpty) strip = true;   // a visible tab bar (the vertical one is empty when off)
             if (type == ControlType.TabItem)
             {
+                strip = true;
                 if (tab == null && el.TryGetCurrentPattern(SelectionItemPattern.Pattern, out var p) && ((SelectionItemPattern)p).Current.IsSelected)
                 {
                     var raw = TreeWalker.RawViewWalker;
@@ -282,7 +287,7 @@ internal sealed class FaviconOverlay : IDisposable
             for (var child = walker.GetFirstChild(el); child != null; child = walker.GetNextSibling(child))
                 queue.Enqueue((child, depth + 1));
         }
-        return (tab, close, address);
+        return (tab, close, address, strip);
     }
 
     // Fallback without a close button. Background = the most common colour of the tab's left part. The icon starts at the first column (after the tab's
