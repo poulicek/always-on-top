@@ -142,6 +142,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         if (!_settings.AutoPinCorner || !_settings.StickToEdges) { _pinner.EndPreview(hwnd); return; }
         var docked = Edges.IsDockedRightCorner(hwnd);
+        if (Native.IsZoomed(hwnd)) { _pinner.EndPreview(hwnd); return; }                 // maximized by the drag: Pinner suspends the pin
         if (docked && !Native.IsTopmost(hwnd)) _pinner.Pin(hwnd, auto: true);           // adopts the preview border
         else if (!docked && _pinner.IsAutoPinned(hwnd)) _pinner.Unpin(hwnd);
         _pinner.EndPreview(hwnd);

@@ -102,6 +102,12 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   flush do not count) and is not already topmost; an auto-pinned window that ended a drag elsewhere is unpinned, and
   the 2 s sweep unpins auto pins that left the corner any other way. Manual pins are never auto-released
   (`Pinner.Entry.Auto`).
+- **Maximized corner pins** (`Pinner.Suspend`/`Resume`): maximizing an auto pin keeps its entry but suspends it (not
+  topmost, border gone, not in `Count`/`Windows`/`Handles`/`IsPinned`, `Released` NOT raised – so CornerShrinker keeps
+  the compact size and EdgeAppMode keeps its app window). Windows restores the docked rect itself → docked = resume;
+  restored elsewhere (3 checks, 150 ms apart, no mouse button down) or dropped elsewhere = normal unpin. Triggered by
+  `PinBorder.TargetChanged` (its location hook) + 150 ms settle, the 2 s sweep covers pins without border. Tested on a
+  throwaway window: maximize → restore; maximize → minimize → restore twice; restore + move away.
 - **Corner preview while dragging**: `EdgeSnapper` raises `CornerChanged(hwnd, inCorner)` (via BeginInvoke – the LL
   hook must return fast and a border creates a window) when the snapped would-be frame enters/leaves a padded corner.
   `Pinner.CornerPreview`: not pinned → a `PinBorder { Preview = true }` appears/disappears; auto-pinned → its border

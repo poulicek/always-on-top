@@ -7,6 +7,9 @@ namespace AlwaysOnTop;
 // so the feature lives exactly as long as the app runs.
 // Auto pins (window docked in the top-right or bottom-right corner) are remembered separately: they are released when the window
 // leaves the corner, by a drag (TrayApp) or any other way (sweep). Manual pins are never released automatically.
+// Maximizing an auto pin only SUSPENDS it: the entry stays (so nobody resizes or closes anything), the window leaves the
+// topmost band and counts as not pinned. Windows restores it to its docked rectangle, where the pin resumes; restored
+// to anywhere else (dragged off, snapped) it is released like any window that left the corner.
 // While a window is dragged, CornerPreview shows what dropping it would do: a preview border animates in when it
 // snaps into the corner (and becomes the real border on drop), an auto pin's border animates out when it leaves.
 // Lower/Raise implement the hover reveal (HoverReveal): a pinned window temporarily leaves the topmost band and sits
@@ -24,6 +27,8 @@ internal sealed class Pinner : IDisposable
         public PinBorder? Border;
         public bool Auto;
         public bool Lowered;
+        public bool Suspended;                                  // auto pin, maximized: resumes when restored into its corner
+        public int Misses;                                      // checks in a row that found it restored but not docked
     }
 
     private readonly Dictionary<IntPtr, Entry> _pinned = new();
@@ -43,27 +48,29 @@ internal sealed class Pinner : IDisposable
         _thickness = thickness;
         _sweep.Tick += (_, _) => Sweep();
         _restack.Tick += (_, _) => Restack();
+        _settle.Tick += (_, _) => { _settle.Stop(); Sweep(); };
         _guard.Tick += (_, _) => { _guard.Stop(); KeepAboveTaskbar(); };
     }
 
-    public int Count => _pinned.Count;
+    public int Count => _pinned.Values.Count(p => !p.Suspended);
 
     public IReadOnlyList<(IntPtr Hwnd, string Title, bool Auto)> Windows =>
-        _pinned.Where(p => IsWindow(p.Key)).Select(p => (p.Key, WindowTitle(p.Key), p.Value.Auto)).ToList();
+        _pinned.Where(p => !p.Value.Suspended && IsWindow(p.Key)).Select(p => (p.Key, WindowTitle(p.Key), p.Value.Auto)).ToList();
 
     public bool IsAutoPinned(IntPtr hwnd) => _pinned.TryGetValue(hwnd, out var pin) && pin.Auto;
-    public bool IsPinned(IntPtr hwnd) => _pinned.ContainsKey(hwnd);
-    public IReadOnlyCollection<IntPtr> Handles => _pinned.Keys;
+    public bool IsPinned(IntPtr hwnd) => _pinned.TryGetValue(hwnd, out var pin) && !pin.Suspended;
+    public IEnumerable<IntPtr> Handles => _pinned.Where(p => !p.Value.Suspended).Select(p => p.Key);
 
     private const uint SWP_ASYNCWINDOWPOS = 0x4000;   // never block on a busy/hung target
     private readonly System.Windows.Forms.Timer _restack = new() { Interval = 40 };
     private readonly System.Windows.Forms.Timer _guard = new() { Interval = 250 };
+    private readonly System.Windows.Forms.Timer _settle = new() { Interval = 150 };   // maximized / restored: check once it settled
 
     // Hover reveal: take the pinned window out of the topmost band and put it directly below `above`, without
     // activating anything or moving any other window.
     public void Lower(IntPtr hwnd, IntPtr above)
     {
-        if (!_pinned.TryGetValue(hwnd, out var entry) || entry.Lowered) return;
+        if (!_pinned.TryGetValue(hwnd, out var entry) || entry.Lowered || entry.Suspended) return;
         entry.Lowered = true;
         if (entry.Border != null) entry.Border.Held = true;
         const uint flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
@@ -103,7 +110,12 @@ internal sealed class Pinner : IDisposable
 
     public void Pin(IntPtr hwnd, bool auto)
     {
-        if (_pinned.TryGetValue(hwnd, out var existing)) { existing.Auto &= auto; return; }
+        if (_pinned.TryGetValue(hwnd, out var existing))
+        {
+            existing.Auto &= auto;
+            if (existing.Suspended) Resume(hwnd, existing);
+            return;
+        }
         if (!SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) || !IsTopmost(hwnd))
         {
             Log.Write($"pin failed {hwnd} '{WindowTitle(hwnd)}'");
@@ -124,6 +136,31 @@ internal sealed class Pinner : IDisposable
         _guard.Start();
         Changed?.Invoke();
         Pinned?.Invoke(hwnd, auto);
+    }
+
+    private void Suspend(IntPtr hwnd, Entry pin)
+    {
+        pin.Suspended = true;
+        pin.Misses = 0;
+        pin.Border?.Disappear();
+        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        Log.Write($"corner pin suspended (maximized) {hwnd} topmost={IsTopmost(hwnd)}");
+        Changed?.Invoke();
+    }
+
+    private void Resume(IntPtr hwnd, Entry pin)
+    {
+        if (!SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) || !IsTopmost(hwnd))
+        {
+            Log.Write($"corner pin could not be resumed {hwnd}");
+            Forget(hwnd);
+            return;
+        }
+        pin.Suspended = false;
+        if (pin.Border != null) { pin.Border.Preview = false; pin.Border.Appear(); pin.Border.Update(); }
+        Log.Write($"corner pin resumed {hwnd}");
+        _guard.Start();
+        Changed?.Invoke();
     }
 
     public void Unpin(IntPtr hwnd)
@@ -157,8 +194,16 @@ internal sealed class Pinner : IDisposable
     {
         var border = new PinBorder(hwnd, Theme.Accent(), _thickness);
         border.TargetGone += b => Forget(b.Target);
+        Watch(border);
         return border;
     }
+
+    // React to maximizing / restoring at once instead of with the next sweep (which still covers pins without border).
+    private void Watch(PinBorder border) => border.TargetChanged += b =>
+    {
+        if (_pinned.TryGetValue(b.Target, out var pin) && pin.Auto && !_settle.Enabled && pin.Suspended != IsZoomed(b.Target)
+            && !IsIconic(b.Target)) _settle.Start();
+    };
 
     // During a drag: the window snapped into (true) or out of (false) a right-corner dock position.
     public void CornerPreview(IntPtr hwnd, bool inCorner)
@@ -167,6 +212,7 @@ internal sealed class Pinner : IDisposable
         if (_pinned.TryGetValue(hwnd, out var entry))
         {
             if (!entry.Auto) return;                       // manual pins do not react to the corner
+            if (entry.Suspended && entry.Border != null) entry.Border.Preview = inCorner;   // not topmost right now
             if (inCorner) entry.Border?.Appear(); else entry.Border?.Disappear();
             return;
         }
@@ -177,6 +223,7 @@ internal sealed class Pinner : IDisposable
             {
                 preview = new PinBorder(hwnd, Theme.Accent(), _thickness, preview: true);
                 preview.TargetGone += b => EndPreview(b.Target);
+                Watch(preview);                            // becomes the real border on drop
                 _previews[hwnd] = preview;
             }
             else preview.Appear();
@@ -262,9 +309,21 @@ internal sealed class Pinner : IDisposable
         foreach (var (hwnd, pin) in _pinned.ToList())
         {
             if (pin.Lowered) continue;                                           // hover reveal in progress
-            if (!IsWindow(hwnd) || !IsTopmost(hwnd)) Forget(hwnd);
-            else if (pin.Auto && !Edges.IsDockedRightCorner(hwnd)) Unpin(hwnd);   // moved by keyboard, maximized, …
+            if (!IsWindow(hwnd)) { Forget(hwnd); continue; }
+            if (pin.Suspended) { CheckSuspended(hwnd, pin); continue; }
+            if (pin.Auto && IsZoomed(hwnd) && IsTopmost(hwnd)) { Suspend(hwnd, pin); continue; }
+            if (!IsTopmost(hwnd)) Forget(hwnd);
+            else if (pin.Auto && !Edges.IsDockedRightCorner(hwnd)) Unpin(hwnd);   // moved by keyboard, minimized, …
         }
+    }
+
+    private void CheckSuspended(IntPtr hwnd, Entry pin)
+    {
+        if (IsZoomed(hwnd) || IsIconic(hwnd)) { pin.Misses = 0; return; }
+        if (Control.MouseButtons != MouseButtons.None) return;                   // being dragged: OnDragEnded decides
+        if (Edges.IsDockedRightCorner(hwnd)) Resume(hwnd, pin);
+        else if (++pin.Misses >= 3) Unpin(hwnd);                                 // restored somewhere else
+        else _settle.Start();                                                    // may still be on its way
     }
 
     public void Dispose()
@@ -272,6 +331,7 @@ internal sealed class Pinner : IDisposable
         _sweep.Dispose();
         _restack.Dispose();
         _guard.Dispose();
+        _settle.Dispose();
         foreach (var preview in _previews.Values) preview.Dispose();
         _previews.Clear();
         foreach (var hwnd in _pinned.Keys.ToList())

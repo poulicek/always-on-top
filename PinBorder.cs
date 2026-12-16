@@ -29,6 +29,7 @@ internal sealed class PinBorder : NativeWindow, IDisposable
 
     public IntPtr Target { get; }
     public event Action<PinBorder>? TargetGone;
+    public event Action<PinBorder>? TargetChanged;     // moved, resized, shown, minimized ... (raised often, keep it cheap)
 
     // Preview borders (corner dock while dragging) are shown for windows that are not topmost (yet).
     public bool Preview { get; set; }
@@ -146,6 +147,7 @@ internal sealed class PinBorder : NativeWindow, IDisposable
         if (hwnd != Target || idObject != OBJID_WINDOW || idChild != 0) return;
         if (ev == EVENT_OBJECT_DESTROY) { Hide(); TargetGone?.Invoke(this); return; }
         Update();
+        TargetChanged?.Invoke(this);
     }
 
     private bool TargetShown()

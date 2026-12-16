@@ -13,8 +13,8 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   off in the tray menu.
 - **Corner pin**: drag a window into the top-right or bottom-right corner (it sticks there with the gap on both sides) – the border
   appears while you are still holding the mouse, showing that releasing will pin it. Drag a corner-pinned window out
-  and the border disappears before you release, showing it will be unpinned. Moving it away by keyboard or
-  maximizing unpins it as well.
+  and the border disappears before you release, showing it will be unpinned. Moving it away by keyboard
+  unpins it as well. Maximizing only pauses the pin: restore the window and it is docked and pinned again.
   Windows you pinned yourself are never unpinned this way. Can be switched off in the tray menu.
 - **Compact corner windows** (on by default): a window pinned by docking it into a corner shrinks to a compact size
   (412 × 512 at 100 % scaling, scaled with the display; never larger than it was) in that corner. When it is unpinned
