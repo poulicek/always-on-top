@@ -153,7 +153,7 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   every id it set. Skips ApplicationFrameWindow (UWP) and CoreWindow, and File Explorer (`Excluded`, CabinetWClass): it
   resets a window's AppUserModelID ~1 s after opening and on every folder change (probed: our id gone after 1 s, a
   later one stuck until the next navigation) – re-setting it made the button collapse and jump, so Explorer windows
-  stay combined and get no window numbers.
+  stay combined and get no window numbers.
   HSHELL_WINDOWDESTROYED also comes for a window that is only HIDDEN (Word hides a window while it swaps the
   document in it): such a window keeps its entry and id (removed only once `!IsWindow`), otherwise it came back
   carrying our id but unknown – GroupKey refused our prefix → never tracked, no window number (seen: 3 Word windows,
@@ -241,17 +241,16 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   Teams window exposes no UIA content and stays unclassified (no badge) until activated.
   Off/Exit clears the badges (presence returns when Teams next sets it). Shares `ToIcon` / `CreateTaskbar` /
   `ITaskbarList3` with FaviconOverlay.
-- **EXPERIMENT: Outlook pop-out badges** (in `PopoutBadges`, same setting, branch `experiment/outlook-badges`): new
+- **Outlook pop-out badges** (in `PopoutBadges`, same setting): new
   Outlook (class `Outlook Host`, process `olk`) – envelope (E715) on a popped-out message, pencil (E70F) on a compose
-  window, blue tile (#0F6CBD); main window untouched. UIA (probed on the user's windows, read-only): main has the
+  window, blue tile (#0F6CBD); main window untouched. UIA (probed read-only): main has the
   fixed container id `exfc_main` (pop-outs `exfc_<guid>`, and a `<id>_popout-tabpanel` pane); compose has an Edit
   `MSG_<id>_SUBJECT`; a message window a Text `CONV_<id>_SUBJECT` / Group `MSG_<id>_SUBJECT` (the main window's
   reading pane has them too – main is tested first). A minimized Outlook window exposes only ~3 UIA elements →
   unclassified until activated. Same triggers and re-apply burst as Teams; window numbers skip Outlook windows too.
   Teams and Outlook: a badge only while the app has 2+ visible taskbar windows (a message window left alone after
   closing the main window shows none); a window going away re-checks the app's others.
-- **EXPERIMENT: window numbers** (`WindowNumbers`, `Settings.WindowNumbers`, default on, branch
-  `experiment/window-numbers`): an app with 2+ taskbar windows gets number badges 1, 2, 3 … (bold Segoe UI on a tile in the
+- **Window numbers** (`WindowNumbers`, `Settings.WindowNumbers`, default on): an app with 2+ taskbar windows gets number badges 1, 2, 3 … (bold Segoe UI on a tile in the
   dominant colour of the app's icon – WM_GETICON / class icon / exe icon, most common saturated hue of 24 bins with
   its neighbours, grey for a monochrome icon, accent without icon; dark digit on a light tile; `PopoutBadges.Draw`;
   seen: Word #276EE0, Excel #3F9B44, OneNote #AE43D3, Salamander #E8A412). App = `TaskbarSplitter.GroupKey` (own AppUserModelID, else image path);
@@ -259,8 +258,8 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   have an overlay of their own: Edge browser windows while FaviconOverlay is on, all Teams windows; also File
   Explorer (never separated). Other apps'
   overlays cannot be read and would be replaced (none seen so far). Number = lowest free number of the app when the
-  window appears; closing a window moves the higher numbers down (1 2 3, close 2 → 1 2 – the user read a kept gap
-  as a fault). Start: the window with
+  window appears; closing a window moves the higher numbers down (1 2 3, close 2 → 1 2 – a kept gap
+  reads as a fault). Start: the window with
   the app's own identity first (`IsSeparated` false, sits on the pinned icon), then z-order (= the order the splitter
   separated them in, i.e. taskbar order). Triggers: HSHELL_WINDOWCREATED (+0.5 s, an Edge title may not be set yet)
   and DESTROYED; activation / title change (HSHELL_WINDOWACTIVATED, REDRAW) re-sets a numbered window's badge (one of

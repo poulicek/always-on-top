@@ -8,7 +8,7 @@ using static AlwaysOnTop.Native;
 
 namespace AlwaysOnTop;
 
-// Settings.TeamsBadges (default on; new Outlook added as an EXPERIMENT): the taskbar buttons of the extra windows of
+// Settings.TeamsBadges (default on; also covers new Outlook): the taskbar buttons of the extra windows of
 // new Outlook and new Teams show what they are, the main windows stay untouched.
 // Outlook (class "Outlook Host", process olk): envelope on a popped-out message, pencil on a compose window (new mail,
 // pop-out reply). UIA: main = the fixed "exfc_main" container (pop-outs have "exfc_<guid>"); compose = an Edit whose

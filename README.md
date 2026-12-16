@@ -45,12 +45,12 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   Edge browser window shows the current tab's site icon as a small badge (on a small rounded tile), updated when you switch
   tabs or navigate. No badge for a blank tab or for Edge app windows (they show the site's icon themselves).
   The page is not touched or reloaded. Can be switched off in the tray menu.
-- **Window numbers** (experimental, on by default): when an app has two or more windows on the taskbar, their buttons
-  show a small number (1, 2, 3 …) so identical icons are easy to tell apart. A window keeps its number while it is
-  open. Edge windows with a tab icon and Teams windows keep their own badges. Can be switched off in the tray menu.
+- **Window numbers** (on by default): when an app has two or more windows on the taskbar, their buttons
+  show a small number (1, 2, 3 …) so identical icons are easy to tell apart. When a window closes, the
+  higher numbers move down. Edge windows with a tab icon and Teams windows keep their own badges. Can be switched off in the tray menu.
 - **Teams window badges** (on by default): taskbar buttons of Microsoft Teams meeting windows show a
   phone badge and popped-out chats a chat bubble, so they are easy to tell apart from the main window, which keeps
-  its presence status. New Outlook (experimental): a popped-out message shows an envelope, a compose window a pencil;
+  its presence status. New Outlook: a popped-out message shows an envelope, a compose window a pencil;
   the main window is left as it is. Can be switched off in the tray menu.
 - **Tray icon**: a pin from the Windows icon font, white on a dark taskbar and black on a light one – an outline when
   nothing is pinned, filled while at least one window is pinned.

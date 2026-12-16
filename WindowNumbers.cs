@@ -5,7 +5,7 @@ using static AlwaysOnTop.Native;
 
 namespace AlwaysOnTop;
 
-// EXPERIMENT - Settings.WindowNumbers (default on): when an app has two or more windows on the taskbar, each of them
+// Settings.WindowNumbers (default on): when an app has two or more windows on the taskbar, each of them
 // gets a number badge (1, 2, 3 ...) as its taskbar overlay, so the identical icons are easy to tell apart. Meant for
 // separate taskbar buttons (TaskbarSplitter or the taskbar's own "never combine").
 //   * Same app = TaskbarSplitter's group key (the window's own AppUserModelID, else the process image path); while the
