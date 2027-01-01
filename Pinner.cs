@@ -37,6 +37,8 @@ internal sealed class Pinner : IDisposable
     private bool _showBorder;
     private readonly int _thickness;
 
+    public HashSet<IntPtr> Settling { get; } = new();           // being resized into their corner: not judged by the sweep
+
     public event Action? Changed;
     public event Action<string>? Failed;
     public event Action<IntPtr, bool>? Pinned;                  // (window, auto) after a successful pin
@@ -313,7 +315,7 @@ internal sealed class Pinner : IDisposable
             if (pin.Suspended) { CheckSuspended(hwnd, pin); continue; }
             if (pin.Auto && IsZoomed(hwnd) && IsTopmost(hwnd)) { Suspend(hwnd, pin); continue; }
             if (!IsTopmost(hwnd)) Forget(hwnd);
-            else if (pin.Auto && !Edges.IsDockedRightCorner(hwnd)) Unpin(hwnd);   // moved by keyboard, minimized, …
+            else if (pin.Auto && !Settling.Contains(hwnd) && !Edges.IsDockedRightCorner(hwnd)) Unpin(hwnd);   // moved by keyboard, minimized, …
         }
     }
 

@@ -50,7 +50,7 @@ internal static class Compact
 }
 
 // Settings.CompactCornerPins: a window pinned by DOCKING it into a right-hand corner (auto pin) shrinks to the compact
-// size in that corner; when it leaves the pinned set it gets its original size back:
+// size in that corner; when it leaves the pinned set the shrunk dimensions get their original value back:
 //   - still docked (unpinned from a menu, Exit): anchored to the corner it sits in,
 //   - dragged out of the corner: the point of the title bar under the cursor stays under the cursor,
 //   - anything else (moved by keyboard, closed): top-left kept; always pulled back inside the work area,
@@ -64,9 +64,21 @@ internal sealed class CornerShrinker : IDisposable
 
     private readonly Pinner _pinner;
     private readonly EdgeAppMode _edge;
-    private readonly Dictionary<IntPtr, (int Width, int Height)> _original = new();
-    private readonly Dictionary<IntPtr, (int Width, int Height)> _pending = new();   // released while maximized/minimized
+    private readonly Dictionary<IntPtr, (int? Width, int? Height)> _original = new();   // null = not shrunk
+    private readonly Dictionary<IntPtr, (int? Width, int? Height)> _pending = new();    // released while maximized/minimized
     private readonly System.Windows.Forms.Timer _watch = new() { Interval = 500 };
+
+    // Corner pins waiting for their app to finish its own reaction to being put on top (e.g. turning into a smaller
+    // view): the shrink is applied to what the window has become, never before it.
+    private sealed class Waiting
+    {
+        public Corner Corner;
+        public RECT Last;
+        public int Stable, Ticks;
+    }
+
+    private readonly Dictionary<IntPtr, Waiting> _waiting = new();
+    private readonly System.Windows.Forms.Timer _settle = new() { Interval = 100 };
 
     public bool Enabled { get; set; }
 
@@ -79,40 +91,75 @@ internal sealed class CornerShrinker : IDisposable
         _pinner.Released += OnReleased;
         _edge.Declined += OnEdgeDeclined;
         _watch.Tick += (_, _) => OnWatch();
+        _settle.Tick += (_, _) => OnSettle();
     }
 
     private void OnPinned(IntPtr hwnd, bool auto)
     {
         _pending.Remove(hwnd);
-        if (auto && !_edge.Handles(hwnd)) Shrink(hwnd);
+        if (auto && !_edge.Handles(hwnd)) Schedule(hwnd);
     }
 
     private void OnEdgeDeclined(IntPtr hwnd)
     {
-        if (_pinner.IsAutoPinned(hwnd)) Shrink(hwnd);
+        if (_pinner.IsAutoPinned(hwnd)) Schedule(hwnd);
     }
 
-    private void Shrink(IntPtr hwnd)
+    private void Schedule(IntPtr hwnd)
+    {
+        if (!Enabled || _original.ContainsKey(hwnd) || !GetWindowRect(hwnd, out var rect)) return;
+        _waiting[hwnd] = new Waiting { Corner = Compact.DockedCorner(hwnd), Last = rect };   // corner read before the app moves
+        _pinner.Settling.Add(hwnd);
+        _settle.Start();
+    }
+
+    // Applied once the window has kept its place for 300 ms, at the latest after 1.5 s.
+    private void OnSettle()
+    {
+        foreach (var (hwnd, wait) in _waiting.ToList())
+        {
+            if (!IsWindow(hwnd) || !GetWindowRect(hwnd, out var rect)) { Cancel(hwnd); continue; }
+            var same = rect.Left == wait.Last.Left && rect.Top == wait.Last.Top && rect.Width == wait.Last.Width && rect.Height == wait.Last.Height;
+            wait.Stable = same ? wait.Stable + 1 : 0;
+            wait.Last = rect;
+            if (wait.Stable < 3 && ++wait.Ticks < 15) continue;
+            Shrink(hwnd, wait.Corner);
+            Cancel(hwnd);
+        }
+        if (_waiting.Count == 0) _settle.Stop();
+    }
+
+    private void Cancel(IntPtr hwnd)
+    {
+        _waiting.Remove(hwnd);
+        _pinner.Settling.Remove(hwnd);
+    }
+
+    // Also puts a window that its app resized away from the corner back into it.
+    private void Shrink(IntPtr hwnd, Corner corner)
     {
         if (!Enabled || _original.ContainsKey(hwnd) || !IsWindow(hwnd) || IsZoomed(hwnd) || IsIconic(hwnd)) return;
         if ((GetWindowLongPtr(hwnd, GWL_STYLE).ToInt64() & WS_THICKFRAME) == 0) return;
         if (!GetWindowRect(hwnd, out var before)) return;
-        Compact.Place(hwnd, before, Compact.DockedCorner(hwnd));
+        Compact.Place(hwnd, before, corner);
         if (!GetWindowRect(hwnd, out var after) || (after.Width == before.Width && after.Height == before.Height)) return;
-        _original[hwnd] = (before.Width, before.Height);
+        // Only shrunk dimensions are remembered; the others stay whatever they are at release.
+        _original[hwnd] = (after.Width < before.Width ? before.Width : null, after.Height < before.Height ? before.Height : null);
         Log.Write($"compact {hwnd} '{WindowTitle(hwnd)}' {before.Width}x{before.Height} -> {after.Width}x{after.Height}");
     }
 
     private void OnReleased(IntPtr hwnd)
     {
+        Cancel(hwnd);
         if (_original.Remove(hwnd, out var size)) Restore(hwnd, size);
     }
 
-    private void Restore(IntPtr hwnd, (int Width, int Height) size)
+    private void Restore(IntPtr hwnd, (int? Width, int? Height) original)
     {
         if (!IsWindow(hwnd)) return;
-        if (IsZoomed(hwnd) || IsIconic(hwnd)) { _pending[hwnd] = size; _watch.Start(); return; }
+        if (IsZoomed(hwnd) || IsIconic(hwnd)) { _pending[hwnd] = original; _watch.Start(); return; }
         if (!GetWindowRect(hwnd, out var cur)) return;
+        var size = (Width: original.Width ?? cur.Width, Height: original.Height ?? cur.Height);
 
         int left = cur.Left, top = cur.Top;
         var corner = Compact.DockedCorner(hwnd);
@@ -157,6 +204,8 @@ internal sealed class CornerShrinker : IDisposable
         foreach (var (hwnd, size) in _original) Restore(hwnd, size);     // maximized/minimized ones cannot wait - kept as they are
         _original.Clear();
         _watch.Dispose();
+        _settle.Dispose();
+        _waiting.Clear();
         _pending.Clear();
     }
 }

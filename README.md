@@ -17,8 +17,9 @@ A tiny Windows 11 tray app that adds **Always on Top** to the title-bar menu of 
   unpins it as well. Maximizing only pauses the pin: restore the window and it is docked and pinned again.
   Windows you pinned yourself are never unpinned this way. Can be switched off in the tray menu.
 - **Compact corner windows** (on by default): a window pinned by docking it into a corner shrinks to a compact size
-  (412 × 512 at 100 % scaling, scaled with the display; never larger than it was) in that corner. When it is unpinned
-  it gets its original size back – anchored to the corner when unpinned there, under the cursor when dragged out.
+  (412 × 512 at 100 % scaling, scaled with the display) in that corner – only a width or height that is bigger than
+  that, and only after an app that resizes itself when put on top has done so. When it is unpinned, what was shrunk
+  gets its original size back – anchored to the corner when unpinned there, under the cursor when dragged out.
   Fixed-size windows (dialogs) keep their size, and pinning from the title-bar menu never resizes. Can be switched
   off in the tray menu.
 - **Peek over pinned windows**: keep the cursor on the title bar of a window that a pinned window covers for ~0.3 s,

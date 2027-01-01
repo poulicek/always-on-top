@@ -180,7 +180,10 @@ redirected into the package's LocalCache – use the `\\localhost\c$\...` admin-
   `<Using Include="System.IO" />` for UIA.
 - **Compact corner windows** (`CornerShrinker`, `Settings.CompactCornerPins`, default on): on `Pinner.Pinned` with
   auto = true the window is resized to `Compact` size (412 × 512 DIP × monitor scale, never larger than it was) and
-  aligned into its padded corner; the original window-rect size is kept per window. On `Pinner.Released`: still
+  aligned into its padded corner. This waits until the window has kept its place for 300 ms (max 1.5 s): apps
+  that react to becoming topmost by resizing themselves (a posted message) must go first, and only what is then
+  still bigger than the target is shrunk (`Pinner.Settling` keeps the sweep off meanwhile). The original width / height is kept per window only if shrunk (an untouched
+  dimension stays as it is at release). On `Pinner.Released`: still
   docked (menu unpin, Exit) → original size anchored to that corner; dragged out (cursor within the top 48 DIP of the
   window) → the title-bar point under the cursor stays under it; otherwise top-left kept; then pulled into the work
   area. Released while maximized/minimized → applied when it is restored (500 ms poll, only while such a window is
